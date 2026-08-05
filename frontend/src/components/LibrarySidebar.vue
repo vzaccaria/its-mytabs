@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
+import { supportedFormatCommaString, supportedFormatList } from "../../../backend/common.ts";
 import { baseURL, checkFetch, generalError, successMessage } from "../app.ts";
 import { buildLibraryTree, libraryState, loadLibrary } from "../library.ts";
 import type { LibraryFolder, LibraryFolderNode, LibraryTab } from "../library.ts";
@@ -23,12 +24,34 @@ interface FolderOption {
     label: string;
 }
 
+const SIDEBAR_WIDTH_KEY = "library-sidebar-width";
+const MIN_SIDEBAR_WIDTH = 260;
+const MAX_SIDEBAR_WIDTH = 560;
+const MAIN_MIN_WIDTH = 420;
+
 const route = useRoute();
+const router = useRouter();
 const editor = ref<Editor | null>(null);
 const isSaving = ref(false);
 const editorControl = ref<HTMLInputElement | HTMLSelectElement | null>(null);
+const sidebarWidth = ref(300);
+const isResizing = ref(false);
+const isUploading = ref(false);
+const uploadProgress = ref("");
+const isRootDropTarget = ref(false);
+let resizeStartX = 0;
+let resizeStartWidth = 0;
+let rootDragDepth = 0;
 const tree = computed(() => buildLibraryTree());
 const activeTabId = computed(() => typeof route.params.id === "string" ? route.params.id : null);
+const maxSidebarWidth = computed(() => {
+    if (typeof window === "undefined") return MAX_SIDEBAR_WIDTH;
+    return Math.max(MIN_SIDEBAR_WIDTH, Math.min(MAX_SIDEBAR_WIDTH, window.innerWidth - MAIN_MIN_WIDTH));
+});
+const sidebarStyle = computed(() => ({
+    flexBasis: `${sidebarWidth.value}px`,
+    width: `${sidebarWidth.value}px`,
+}));
 
 watch(editor, async (current) => {
     if (!current) return;
@@ -38,6 +61,144 @@ watch(editor, async (current) => {
         editorControl.value.select();
     }
 });
+
+function clampSidebarWidth(width: number): number {
+    return Math.min(maxSidebarWidth.value, Math.max(MIN_SIDEBAR_WIDTH, width));
+}
+
+function persistSidebarWidth(): void {
+    try {
+        window.localStorage.setItem(SIDEBAR_WIDTH_KEY, sidebarWidth.value.toString());
+    } catch {
+        // Storage can be unavailable in private browser contexts.
+    }
+}
+
+function beginResize(event: PointerEvent): void {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    resizeStartX = event.clientX;
+    resizeStartWidth = sidebarWidth.value;
+    isResizing.value = true;
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+}
+
+function resizeSidebar(event: PointerEvent): void {
+    if (!isResizing.value) return;
+    sidebarWidth.value = clampSidebarWidth(resizeStartWidth + event.clientX - resizeStartX);
+}
+
+function finishResize(event: PointerEvent): void {
+    if (!isResizing.value) return;
+    isResizing.value = false;
+    const handle = event.currentTarget as HTMLElement;
+    if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId);
+    persistSidebarWidth();
+}
+
+function resizeWithKeyboard(event: KeyboardEvent): void {
+    let width = sidebarWidth.value;
+    if (event.key === "ArrowLeft") width -= 16;
+    else if (event.key === "ArrowRight") width += 16;
+    else if (event.key === "Home") width = MIN_SIDEBAR_WIDTH;
+    else if (event.key === "End") width = maxSidebarWidth.value;
+    else return;
+
+    event.preventDefault();
+    sidebarWidth.value = clampSidebarWidth(width);
+    persistSidebarWidth();
+}
+
+function hasDraggedFiles(event: DragEvent): boolean {
+    return Array.from(event.dataTransfer?.types ?? []).includes("Files");
+}
+
+function handleRootDragEnter(event: DragEvent): void {
+    if (!hasDraggedFiles(event)) return;
+    event.preventDefault();
+    rootDragDepth += 1;
+    isRootDropTarget.value = true;
+}
+
+function handleRootDragOver(event: DragEvent): void {
+    if (!hasDraggedFiles(event)) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+}
+
+function handleRootDragLeave(event: DragEvent): void {
+    if (!hasDraggedFiles(event)) return;
+    event.preventDefault();
+    rootDragDepth = Math.max(0, rootDragDepth - 1);
+    isRootDropTarget.value = rootDragDepth > 0;
+}
+
+async function handleRootDrop(event: DragEvent): Promise<void> {
+    if (!hasDraggedFiles(event)) return;
+    event.preventDefault();
+    rootDragDepth = 0;
+    isRootDropTarget.value = false;
+    await uploadTabFiles(Array.from(event.dataTransfer?.files ?? []), null);
+}
+
+function fileExtension(file: File): string {
+    return file.name.split(".").pop()?.toLocaleLowerCase() ?? "";
+}
+
+function describeError(error: unknown): string {
+    return error instanceof Error ? error.message : String(error);
+}
+
+async function uploadTabFiles(files: File[], folderId: string | null): Promise<void> {
+    if (isUploading.value || files.length === 0) return;
+
+    const supportedFiles = files.filter((file) => supportedFormatList.includes(fileExtension(file)));
+    const unsupportedFiles = files.filter((file) => !supportedFormatList.includes(fileExtension(file)));
+    if (unsupportedFiles.length > 0) {
+        generalError(new Error(`Unsupported: ${unsupportedFiles.map((file) => file.name).join(", ")}. Supports ${supportedFormatCommaString}`));
+    }
+    if (supportedFiles.length === 0) return;
+
+    isUploading.value = true;
+    const failures: string[] = [];
+    let uploaded = 0;
+    try {
+        const alphaTab = await import("@coderline/alphatab");
+        for (const [index, file] of supportedFiles.entries()) {
+            uploadProgress.value = `${index + 1} of ${supportedFiles.length}`;
+            try {
+                const bytes = new Uint8Array(await file.arrayBuffer());
+                const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes, new alphaTab.Settings());
+                const form = new FormData();
+                form.append("file", file);
+                form.append("title", score.title?.trim() || file.name.replace(/\.[^.]+$/, ""));
+                form.append("artist", score.artist?.trim() || "");
+                if (folderId !== null) form.append("folderId", folderId);
+
+                const response = await fetch(baseURL + "/api/new-tab", {
+                    method: "POST",
+                    credentials: "include",
+                    body: form,
+                });
+                await checkFetch(response);
+                uploaded += 1;
+            } catch (error) {
+                failures.push(`${file.name}: ${describeError(error)}`);
+            }
+        }
+
+        if (uploaded > 0) {
+            await loadLibrary(true);
+            successMessage(`${uploaded} tab${uploaded === 1 ? "" : "s"} imported`);
+        }
+        if (failures.length > 0) {
+            generalError(new Error(failures.join("\n")));
+        }
+    } finally {
+        isUploading.value = false;
+        uploadProgress.value = "";
+    }
+}
 
 function flattenFolders(nodes: LibraryFolderNode[], depth = 0, result: FolderOption[] = []): FolderOption[] {
     for (const node of nodes) {
@@ -134,7 +295,7 @@ function beginMoveTab(tab: LibraryTab): void {
     };
 }
 
-async function mutateLibrary(path: string, method: string, body: unknown, message: string): Promise<void> {
+async function mutateLibrary(path: string, method: string, body: unknown, message: string): Promise<boolean> {
     isSaving.value = true;
     try {
         const response = await fetch(baseURL + path, {
@@ -147,8 +308,10 @@ async function mutateLibrary(path: string, method: string, body: unknown, messag
         await loadLibrary(true);
         editor.value = null;
         successMessage(message);
+        return true;
     } catch (error) {
         generalError(error);
+        return false;
     } finally {
         isSaving.value = false;
     }
@@ -193,7 +356,22 @@ async function removeFolder(folder: LibraryFolder): Promise<void> {
     await mutateLibrary(`/api/folder/${encodeURIComponent(folder.id)}`, "DELETE", undefined, "Folder deleted");
 }
 
+async function removeTab(tab: LibraryTab): Promise<void> {
+    const label = tab.artist ? `${tab.artist} — ${tab.title}` : tab.title;
+    if (!window.confirm(`Delete "${label}" and its associated media?`)) return;
+    const deleted = await mutateLibrary(`/api/tab/${encodeURIComponent(tab.id)}`, "DELETE", undefined, "Tab deleted");
+    if (deleted && activeTabId.value === tab.id) {
+        await router.push("/");
+    }
+}
+
 onMounted(async () => {
+    try {
+        const storedWidth = Number.parseInt(window.localStorage.getItem(SIDEBAR_WIDTH_KEY) ?? "", 10);
+        if (Number.isFinite(storedWidth)) sidebarWidth.value = clampSidebarWidth(storedWidth);
+    } catch {
+        sidebarWidth.value = clampSidebarWidth(sidebarWidth.value);
+    }
     try {
         await loadLibrary();
     } catch (error) {
@@ -203,7 +381,7 @@ onMounted(async () => {
 </script>
 
 <template>
-    <aside class="library-sidebar" aria-label="Tab library">
+    <aside class="library-sidebar" :class="{ resizing: isResizing }" :style="sidebarStyle" aria-label="Tab library">
         <header class="sidebar-header">
             <div>
                 <span class="sidebar-eyebrow">Tabs</span>
@@ -217,11 +395,23 @@ onMounted(async () => {
                 <span>New</span>
             </button>
         </header>
+        <div v-if="isUploading" class="upload-status" role="status">
+            <span class="upload-spinner" aria-hidden="true"></span>
+            Importing tabs {{ uploadProgress }}
+        </div>
 
         <div v-if="!libraryState.ready" class="sidebar-status">Loading library…</div>
         <nav v-else class="library-nav" aria-label="Folders and tabs">
-            <div class="root-label">
-                <span><font-awesome-icon icon="folder-open" /> Library root</span>
+            <div
+                class="root-label"
+                :class="{ 'drop-target': isRootDropTarget }"
+                title="Drop tab files into Library root"
+                @dragenter="handleRootDragEnter"
+                @dragover="handleRootDragOver"
+                @dragleave="handleRootDragLeave"
+                @drop="handleRootDrop"
+            >
+                <span><font-awesome-icon icon="folder-open" /> {{ isRootDropTarget ? "Drop tabs here" : "Library root" }}</span>
                 <span v-if="tree.tabs.length > 0" class="root-count">{{ tree.tabs.length }}</span>
             </div>
             <ul class="library-tree">
@@ -236,6 +426,8 @@ onMounted(async () => {
                     @delete-folder="removeFolder"
                     @rename-tab="beginRenameTab"
                     @move-tab="beginMoveTab"
+                    @delete-tab="removeTab"
+                    @drop-files="uploadTabFiles"
                 />
                 <li v-for="tab in tree.tabs" :key="tab.id">
                     <LibraryTabRow
@@ -243,6 +435,7 @@ onMounted(async () => {
                         :active="activeTabId === tab.id"
                         @rename="beginRenameTab"
                         @move="beginMoveTab"
+                        @delete="removeTab"
                     />
                 </li>
             </ul>
@@ -251,6 +444,22 @@ onMounted(async () => {
                 <span>No tabs yet</span>
             </div>
         </nav>
+        <div
+            class="resize-handle"
+            role="separator"
+            aria-label="Resize tab library"
+            aria-orientation="vertical"
+            :aria-valuemin="MIN_SIDEBAR_WIDTH"
+            :aria-valuemax="maxSidebarWidth"
+            :aria-valuenow="sidebarWidth"
+            tabindex="0"
+            title="Drag to resize the library"
+            @pointerdown="beginResize"
+            @pointermove="resizeSidebar"
+            @pointerup="finishResize"
+            @pointercancel="finishResize"
+            @keydown="resizeWithKeyboard"
+        ></div>
     </aside>
 
     <Teleport to="body">
@@ -310,15 +519,18 @@ onMounted(async () => {
 .library-sidebar {
     position: sticky;
     top: 1rem;
-    flex: 0 0 clamp(270px, 21vw, 320px);
-    width: clamp(270px, 21vw, 320px);
+    display: flex;
+    overflow: hidden;
+    flex-direction: column;
     height: calc(100vh - 2rem);
-    overflow: auto;
     padding: 1rem 0.85rem 1.25rem;
     border-right: 1px solid rgba(var(--bs-secondary-rgb), 0.16);
     background: linear-gradient(180deg, var(--bs-body-bg) 0%, var(--bs-tertiary-bg) 140%);
     box-shadow: 0.4rem 0 1.5rem rgba(0, 0, 0, 0.08);
-    scrollbar-width: thin;
+
+    &.resizing {
+        user-select: none;
+    }
 }
 
 .sidebar-header {
@@ -328,6 +540,33 @@ onMounted(async () => {
     gap: 0.75rem;
     margin-bottom: 1rem;
     padding: 0 0.25rem;
+}
+
+.upload-status {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    margin: -0.35rem 0 0.7rem;
+    padding: 0.45rem 0.55rem;
+    border-radius: 0.45rem;
+    background: rgba(var(--bs-primary-rgb), 0.12);
+    color: var(--bs-primary-text-emphasis);
+    font-size: 0.75rem;
+}
+
+.upload-spinner {
+    width: 0.8rem;
+    height: 0.8rem;
+    border: 2px solid rgba(var(--bs-primary-rgb), 0.28);
+    border-top-color: var(--bs-primary);
+    border-radius: 50%;
+    animation: upload-spin 700ms linear infinite;
+}
+
+@keyframes upload-spin {
+    to {
+        transform: rotate(360deg);
+    }
 }
 
 .sidebar-eyebrow {
@@ -391,7 +630,11 @@ onMounted(async () => {
 }
 
 .library-nav {
+    overflow: auto;
     min-width: 0;
+    flex: 1;
+    padding-right: 0.15rem;
+    scrollbar-width: thin;
 }
 
 .root-label {
@@ -405,6 +648,14 @@ onMounted(async () => {
     font-weight: 700;
     letter-spacing: 0.055em;
     text-transform: uppercase;
+    border-radius: 0.4rem;
+    transition: background-color 120ms ease, box-shadow 120ms ease;
+
+    &.drop-target {
+        background: rgba(var(--bs-primary-rgb), 0.18);
+        color: var(--bs-primary-text-emphasis);
+        box-shadow: inset 0 0 0 1px rgba(var(--bs-primary-rgb), 0.6);
+    }
 
     > span:first-child {
         display: inline-flex;
@@ -438,6 +689,42 @@ onMounted(async () => {
     list-style: none;
     margin: 0;
     padding: 0;
+}
+
+.resize-handle {
+    position: absolute;
+    z-index: 40;
+    top: 0;
+    right: 0;
+    width: 0.55rem;
+    height: 100%;
+    cursor: col-resize;
+    touch-action: none;
+
+    &::after {
+        position: absolute;
+        top: 50%;
+        right: 2px;
+        width: 2px;
+        height: 3rem;
+        border-radius: 999px;
+        background: rgba(var(--bs-secondary-rgb), 0.28);
+        content: "";
+        transform: translateY(-50%);
+        transition: background-color 120ms ease, height 120ms ease;
+    }
+
+    &:hover::after,
+    &:focus-visible::after,
+    .resizing &::after {
+        height: 4.5rem;
+        background: var(--bs-primary);
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--bs-primary);
+        outline-offset: -2px;
+    }
 }
 
 .dialog-backdrop {
@@ -540,13 +827,6 @@ onMounted(async () => {
         align-items: center;
         min-width: 6.5rem;
         justify-content: center;
-    }
-}
-
-@media (max-width: 1000px) {
-    .library-sidebar {
-        flex-basis: 250px;
-        width: 250px;
     }
 }
 </style>

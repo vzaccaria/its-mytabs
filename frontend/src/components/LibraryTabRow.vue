@@ -9,9 +9,10 @@ const props = defineProps<{
 const emit = defineEmits<{
     rename: [tab: LibraryTab];
     move: [tab: LibraryTab];
+    delete: [tab: LibraryTab];
 }>();
 
-function handleAction(action: "rename" | "move", event: MouseEvent): void {
+function handleAction(action: "rename" | "move" | "delete", event: MouseEvent): void {
     (event.currentTarget as HTMLElement).closest("details")?.removeAttribute("open");
     emit(action, props.tab);
 }
@@ -35,6 +36,11 @@ function handleAction(action: "rename" | "move", event: MouseEvent): void {
                 <button type="button" role="menuitem" @click="handleAction('move', $event)">
                     <font-awesome-icon icon="arrow-right" />
                     <span>Move to folder</span>
+                </button>
+                <div class="menu-divider"></div>
+                <button type="button" role="menuitem" class="danger-action" @click="handleAction('delete', $event)">
+                    <font-awesome-icon icon="trash-can" />
+                    <span>Delete tab</span>
                 </button>
             </div>
         </details>
@@ -174,6 +180,16 @@ function handleAction(action: "rename" | "move", event: MouseEvent): void {
             background: var(--bs-tertiary-bg);
             outline: none;
         }
+
+        &.danger-action {
+            color: var(--bs-danger-text-emphasis);
+        }
     }
+}
+
+.menu-divider {
+    height: 1px;
+    margin: 0.25rem 0.35rem;
+    background: var(--bs-border-color);
 }
 </style>

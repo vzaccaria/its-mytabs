@@ -134,7 +134,14 @@ export async function getAllTabs(): Promise<TabInfo[]> {
     return tabs;
 }
 
-export async function createTab(tabFileData: Uint8Array, ext: string, title: string, artist: string, originalFilename: string) {
+export async function createTab(
+    tabFileData: Uint8Array,
+    ext: string,
+    title: string,
+    artist: string,
+    originalFilename: string,
+    folderId: string | null = null,
+) {
     const id = await getNextTabID();
     const dir = path.join(tabDir, id.toString());
 
@@ -154,6 +161,7 @@ export async function createTab(tabFileData: Uint8Array, ext: string, title: str
         createdAt: new Date().toISOString(),
         public: false,
         fav: false,
+        folderId,
     });
 
     const info: ConfigJSON = {

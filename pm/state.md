@@ -12,6 +12,6 @@ Parked: none.
 
 ## Handoff
 
-Written: 2026-08-05 18:11 CEST · Main
+Written: 2026-08-05 18:31 CEST · Main
 
-Done: closed `mytabs-q9l`; polished the library with aligned folder/tab rows, hierarchy guides and counts, compact icon action menus, and focused modal workflows for create, rename, and move. State: working; `deno task check` and production build pass, browser smoke covered rename, folder creation, tab move, keyboard focus, Escape dismissal, and visual appearance; real server responds on port 47777. Next: run `bd ready` for new work. Gotchas: menu popovers use native `details`; editor content is teleported to `body`; `LibrarySidebar` explicitly focuses and selects the editor control after opening. Blockers: none.
+Done: closed `mytabs-mai` and `mytabs-cdm`; modal and form editing now suppresses playback shortcuts, and the library sidebar supports persisted pointer/keyboard resizing, destructive tab removal, and multi-file drag/drop imports onto root or folders. State: working; `deno task check`, all 22 backend tests, production build, backend upload-folder contract, and browser smoke checks pass; real server responds on port 47777. Next: run `bd ready` for new work. Gotchas: sidebar width uses local storage key `library-sidebar-width`; dropped files are parsed with AlphaTab before upload; `/api/new-tab` accepts optional multipart `folderId`; deleting the active tab routes home. Blockers: none.

@@ -200,6 +200,35 @@ Deno.test({
         const child = (await createChildRes.json()).folder;
         assertExists(child.id);
 
+        const uploadForm = new FormData();
+        uploadForm.append("file", new File([new Uint8Array([1, 2, 3])], "dropped.gp"));
+        uploadForm.append("title", "Dropped in Sidebar");
+        uploadForm.append("artist", "Drop Test");
+        uploadForm.append("folderId", child.id);
+        const uploadRes = await fetch(`${baseURL}/api/new-tab`, {
+            method: "POST",
+            headers: { Cookie: cookiePair },
+            body: uploadForm,
+        });
+        assertEquals(uploadRes.status, 200);
+        const uploadedId = (await uploadRes.json()).id;
+        assertExists(uploadedId);
+
+        const libraryAfterUploadRes = await fetch(`${baseURL}/api/library`, {
+            headers: { Cookie: cookiePair },
+        });
+        const libraryAfterUpload = await libraryAfterUploadRes.json();
+        assertEquals(
+            libraryAfterUpload.tabs.find((candidate: { id: string }) => candidate.id === uploadedId)?.folderId,
+            child.id,
+        );
+
+        const deleteUploadedRes = await fetch(`${baseURL}/api/tab/${encodeURIComponent(uploadedId)}`, {
+            method: "DELETE",
+            headers: { Cookie: cookiePair },
+        });
+        assertEquals(deleteUploadedRes.status, 200);
+
         const renameFolderRes = await fetch(`${baseURL}/api/folder/${encodeURIComponent(child.id)}`, {
             method: "POST",
             headers: { "Content-Type": "application/json", Cookie: cookiePair },

@@ -199,8 +199,18 @@ export async function main() {
             title = title.trim();
             artist = artist.trim();
 
+            const folderData = AssignTabFolderSchema.parse({
+                folderId: form.get("folderId") || null,
+            });
+            if (
+                folderData.folderId !== null &&
+                !(await getFolders()).some((folder) => folder.id === folderData.folderId)
+            ) {
+                throw new Error(`Folder not found: ${folderData.folderId}`);
+            }
+
             const arrayBuffer = await file.arrayBuffer();
-            let id = await createTab(new Uint8Array(arrayBuffer), ext, title, artist, fileName);
+            const id = await createTab(new Uint8Array(arrayBuffer), ext, title, artist, fileName, folderData.folderId);
 
             return c.json({
                 ok: true,

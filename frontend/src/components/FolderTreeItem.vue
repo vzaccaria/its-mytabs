@@ -15,9 +15,55 @@ const emit = defineEmits<{
     deleteFolder: [folder: LibraryFolder];
     renameTab: [tab: LibraryTab];
     moveTab: [tab: LibraryTab];
+    deleteTab: [tab: LibraryTab];
+    dropFiles: [files: File[], folderId: string];
 }>();
 
 const expanded = ref(true);
+const isDropTarget = ref(false);
+let dragDepth = 0;
+
+function hasDraggedFiles(event: DragEvent): boolean {
+    return Array.from(event.dataTransfer?.types ?? []).includes("Files");
+}
+
+function handleDragEnter(event: DragEvent): void {
+    if (!hasDraggedFiles(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    dragDepth += 1;
+    isDropTarget.value = true;
+}
+
+function handleDragOver(event: DragEvent): void {
+    if (!hasDraggedFiles(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+}
+
+function handleDragLeave(event: DragEvent): void {
+    if (!hasDraggedFiles(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    dragDepth = Math.max(0, dragDepth - 1);
+    isDropTarget.value = dragDepth > 0;
+}
+
+function handleDrop(event: DragEvent): void {
+    if (!hasDraggedFiles(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    dragDepth = 0;
+    isDropTarget.value = false;
+    expanded.value = true;
+    const files = Array.from(event.dataTransfer?.files ?? []);
+    if (files.length > 0) emit("dropFiles", files, props.node.id);
+}
+
+function forwardDropFiles(files: File[], folderId: string): void {
+    emit("dropFiles", files, folderId);
+}
 
 function countTabs(node: LibraryFolderNode): number {
     return node.tabs.length + node.folders.reduce((total, folder) => total + countTabs(folder), 0);
@@ -46,7 +92,14 @@ function handleFolderAction(action: "create" | "rename" | "move" | "delete", eve
 
 <template>
     <li class="folder-node">
-        <div class="folder-row">
+        <div
+            class="folder-row"
+            :class="{ 'drop-target': isDropTarget }"
+            @dragenter="handleDragEnter"
+            @dragover="handleDragOver"
+            @dragleave="handleDragLeave"
+            @drop="handleDrop"
+        >
             <button
                 type="button"
                 class="folder-toggle"
@@ -97,6 +150,8 @@ function handleFolderAction(action: "create" | "rename" | "move" | "delete", eve
                 @delete-folder="emit('deleteFolder', $event)"
                 @rename-tab="emit('renameTab', $event)"
                 @move-tab="emit('moveTab', $event)"
+                @delete-tab="emit('deleteTab', $event)"
+                @drop-files="forwardDropFiles"
             />
             <li v-for="tab in props.node.tabs" :key="tab.id">
                 <LibraryTabRow
@@ -104,6 +159,7 @@ function handleFolderAction(action: "create" | "rename" | "move" | "delete", eve
                     :active="props.activeTabId === tab.id"
                     @rename="emit('renameTab', $event)"
                     @move="emit('moveTab', $event)"
+                    @delete="emit('deleteTab', $event)"
                 />
             </li>
         </ul>
@@ -130,6 +186,11 @@ li {
     &:hover,
     &:focus-within {
         background: var(--bs-tertiary-bg);
+    }
+
+    &.drop-target {
+        background: rgba(var(--bs-primary-rgb), 0.18);
+        box-shadow: inset 0 0 0 1px rgba(var(--bs-primary-rgb), 0.6);
     }
 }
 
