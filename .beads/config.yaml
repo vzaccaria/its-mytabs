@@ -54,3 +54,5 @@
 # - github.repo
 
 sync.remote: "git+https://github.com/vzaccaria/its-mytabs.git"
+
+export.auto: false
