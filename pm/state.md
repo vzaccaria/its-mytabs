@@ -12,6 +12,6 @@ Parked: none.
 
 ## Handoff
 
-Written: 2026-08-05 17:23 CEST · Main
+Written: 2026-08-05 18:11 CEST · Main
 
-Done: shipped and closed epic `mytabs-gd9` with children `.1`–`.6`: persistent hierarchical folders, migration, authenticated APIs, left sidebar navigation, management interactions, E2E verification, and collision-safe tab backups. State: working; `deno task test` passes 22/22, `deno task check` passes, production build succeeds, and the real server is running on port 47777. Next: run `bd ready` for new work. Gotchas: root is represented by `folderId: null`; `data/folders.json` is global while tab assignment lives in each tab's `config.json`; folder deletion rejects tabs or children; sidebar actions refresh the shared library store. Blockers: none.
+Done: closed `mytabs-q9l`; polished the library with aligned folder/tab rows, hierarchy guides and counts, compact icon action menus, and focused modal workflows for create, rename, and move. State: working; `deno task check` and production build pass, browser smoke covered rename, folder creation, tab move, keyboard focus, Escape dismissal, and visual appearance; real server responds on port 47777. Next: run `bd ready` for new work. Gotchas: menu popovers use native `details`; editor content is teleported to `body`; `LibrarySidebar` explicitly focuses and selects the editor control after opening. Blockers: none.

@@ -8,17 +8,25 @@ import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
 // 2) add the icon name to the library.add() statement below.
 import {
     faArrowLeft,
+    faArrowRight,
     faArrowRightFromBracket,
     faArrowRightToBracket,
     faCheck,
+    faChevronDown,
+    faChevronRight,
+    faEllipsisVertical,
     faFile,
     faFolder,
+    faFolderOpen,
+    faFolderPlus,
     faGear,
     faMagnifyingGlass,
     faPause,
+    faPen,
     faPlay,
     faPlus,
     faStar,
+    faTrashCan,
     faXmark,
 } from "@fortawesome/free-solid-svg-icons";
 import { faStar as faStarRegular } from "@fortawesome/free-regular-svg-icons";
@@ -38,6 +46,14 @@ library.add([
     faStar,
     faStarRegular,
     faArrowLeft,
+    faArrowRight,
+    faChevronDown,
+    faChevronRight,
+    faEllipsisVertical,
+    faFolderOpen,
+    faFolderPlus,
+    faPen,
+    faTrashCan,
 ]);
 
 export { FontAwesomeIcon };

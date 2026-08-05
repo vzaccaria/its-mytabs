@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { LibraryTab } from "../library.ts";
 
-defineProps<{
+const props = defineProps<{
     tab: LibraryTab;
     active: boolean;
 }>();
@@ -10,87 +10,169 @@ const emit = defineEmits<{
     rename: [tab: LibraryTab];
     move: [tab: LibraryTab];
 }>();
+
+function handleAction(action: "rename" | "move", event: MouseEvent): void {
+    (event.currentTarget as HTMLElement).closest("details")?.removeAttribute("open");
+    emit(action, props.tab);
+}
 </script>
 
 <template>
-    <div class="library-tab-row" :class="{ active }">
-        <router-link :to="`/tab/${tab.id}`" class="tab-link" :title="tab.title">
-            <font-awesome-icon icon="file" />
-            <span>{{ tab.title }}</span>
+    <div class="library-tab-row" :class="{ active: props.active }">
+        <router-link :to="`/tab/${props.tab.id}`" class="tab-link" :title="props.tab.title">
+            <span class="tab-icon" aria-hidden="true"><font-awesome-icon icon="file" /></span>
+            <span class="tab-title">{{ props.tab.title }}</span>
         </router-link>
-        <div class="row-actions">
-            <button type="button" @click="emit('rename', tab)" :aria-label="`Rename ${tab.title}`" title="Rename tab">Rename</button>
-            <button type="button" @click="emit('move', tab)" :aria-label="`Move ${tab.title}`" title="Move tab">Move</button>
-        </div>
+        <details class="item-menu">
+            <summary :aria-label="`Actions for ${props.tab.title}`" title="Tab actions">
+                <font-awesome-icon icon="ellipsis-vertical" />
+            </summary>
+            <div class="menu-popover" role="menu">
+                <button type="button" role="menuitem" @click="handleAction('rename', $event)">
+                    <font-awesome-icon icon="pen" />
+                    <span>Rename</span>
+                </button>
+                <button type="button" role="menuitem" @click="handleAction('move', $event)">
+                    <font-awesome-icon icon="arrow-right" />
+                    <span>Move to folder</span>
+                </button>
+            </div>
+        </details>
     </div>
 </template>
 
 <style scoped lang="scss">
 .library-tab-row {
+    position: relative;
     display: flex;
     align-items: center;
     min-width: 0;
-    border-radius: 0.35rem;
-    position: relative;
+    min-height: 2.25rem;
+    margin: 0.1rem 0;
+    border-radius: 0.45rem;
+    transition: background-color 120ms ease, box-shadow 120ms ease;
 
     &:hover,
-    &:focus-within,
-    &.active {
-        background: rgba(128, 128, 128, 0.16);
+    &:focus-within {
+        background: var(--bs-tertiary-bg);
     }
 
-    &.active .tab-link {
-        color: var(--bs-primary-text-emphasis);
-        font-weight: 600;
+    &.active {
+        background: rgba(var(--bs-primary-rgb), 0.14);
+        box-shadow: inset 3px 0 var(--bs-primary);
+
+        .tab-link {
+            color: var(--bs-emphasis-color);
+            font-weight: 600;
+        }
+
+        .tab-icon {
+            color: var(--bs-primary);
+        }
     }
 }
 
 .tab-link {
     display: flex;
-    gap: 0.45rem;
+    gap: 0.55rem;
     align-items: center;
     min-width: 0;
     flex: 1;
-    padding: 0.35rem 0.45rem;
-    color: inherit;
+    padding: 0.45rem 2.25rem 0.45rem 0.6rem;
+    color: var(--bs-body-color);
     text-decoration: none;
+}
 
-    span {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
+.tab-icon {
+    width: 0.9rem;
+    flex: 0 0 0.9rem;
+    color: var(--bs-secondary-color);
+    text-align: center;
+    font-size: 0.78rem;
+}
+
+.tab-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.84rem;
+}
+
+.item-menu {
+    position: absolute;
+    right: 0.25rem;
+    z-index: 20;
+
+    summary {
+        display: grid;
+        width: 1.75rem;
+        height: 1.75rem;
+        place-items: center;
+        border-radius: 50%;
+        color: var(--bs-secondary-color);
+        cursor: pointer;
+        opacity: 0;
+        transition: opacity 120ms ease, color 120ms ease, background-color 120ms ease;
+        list-style: none;
+
+        &::-webkit-details-marker {
+            display: none;
+        }
+
+        &:hover,
+        &:focus-visible {
+            background: rgba(var(--bs-secondary-rgb), 0.16);
+            color: var(--bs-emphasis-color);
+            outline: none;
+        }
+    }
+
+    &[open] {
+        z-index: 30;
+
+        summary {
+            background: rgba(var(--bs-secondary-rgb), 0.16);
+            color: var(--bs-emphasis-color);
+            opacity: 1;
+        }
+    }
+
+    .library-tab-row:hover & summary,
+    .library-tab-row:focus-within & summary,
+    .library-tab-row.active & summary {
+        opacity: 1;
     }
 }
 
-.row-actions {
+.menu-popover {
     position: absolute;
-    top: 50%;
-    right: 0.2rem;
-    display: flex;
-    gap: 0.2rem;
-    padding: 0.1rem 0.2rem;
-    transform: translateY(-50%);
-    background: var(--bs-tertiary-bg);
-    border-radius: 0.25rem;
-    opacity: 0;
-    pointer-events: none;
-
-    .library-tab-row:hover &,
-    .library-tab-row:focus-within & {
-        opacity: 1;
-        pointer-events: auto;
-    }
+    top: calc(100% + 0.3rem);
+    right: 0;
+    display: grid;
+    min-width: 10rem;
+    padding: 0.35rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: 0.55rem;
+    background: var(--bs-body-bg);
+    box-shadow: 0 0.6rem 1.6rem rgba(0, 0, 0, 0.28);
 
     button {
+        display: grid;
+        grid-template-columns: 1.25rem 1fr;
+        gap: 0.45rem;
+        align-items: center;
         border: 0;
-        padding: 0.2rem;
+        padding: 0.48rem 0.55rem;
+        border-radius: 0.35rem;
         background: transparent;
-        color: var(--bs-secondary-color);
-        font-size: 0.7rem;
+        color: var(--bs-body-color);
+        text-align: left;
+        font-size: 0.8rem;
 
         &:hover,
-        &:focus {
-            color: var(--bs-emphasis-color);
+        &:focus-visible {
+            background: var(--bs-tertiary-bg);
+            outline: none;
         }
     }
 }

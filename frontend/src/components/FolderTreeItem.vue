@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import LibraryTabRow from "./LibraryTabRow.vue";
 import type { LibraryFolder, LibraryFolderNode, LibraryTab } from "../library.ts";
 
@@ -18,6 +18,30 @@ const emit = defineEmits<{
 }>();
 
 const expanded = ref(true);
+
+function countTabs(node: LibraryFolderNode): number {
+    return node.tabs.length + node.folders.reduce((total, folder) => total + countTabs(folder), 0);
+}
+
+const tabCount = computed(() => countTabs(props.node));
+
+function handleFolderAction(action: "create" | "rename" | "move" | "delete", event: MouseEvent): void {
+    (event.currentTarget as HTMLElement).closest("details")?.removeAttribute("open");
+    switch (action) {
+        case "create":
+            emit("create", props.node.id);
+            break;
+        case "rename":
+            emit("renameFolder", props.node);
+            break;
+        case "move":
+            emit("moveFolder", props.node);
+            break;
+        case "delete":
+            emit("deleteFolder", props.node);
+            break;
+    }
+}
 </script>
 
 <template>
@@ -30,16 +54,35 @@ const expanded = ref(true);
                 :aria-label="`${expanded ? 'Collapse' : 'Expand'} ${props.node.name}`"
                 @click="expanded = !expanded"
             >
-                <span aria-hidden="true" class="toggle-mark">{{ expanded ? "−" : "+" }}</span>
-                <font-awesome-icon icon="folder" />
+                <font-awesome-icon class="chevron" :icon="expanded ? 'chevron-down' : 'chevron-right'" />
+                <font-awesome-icon class="folder-icon" :icon="expanded ? 'folder-open' : 'folder'" />
                 <span class="folder-name">{{ props.node.name }}</span>
+                <span v-if="tabCount > 0" class="item-count">{{ tabCount }}</span>
             </button>
-            <div class="folder-actions">
-                <button type="button" @click="emit('create', props.node.id)" :aria-label="`Create subfolder in ${props.node.name}`">Add</button>
-                <button type="button" @click="emit('renameFolder', props.node)" :aria-label="`Rename ${props.node.name}`">Rename</button>
-                <button type="button" @click="emit('moveFolder', props.node)" :aria-label="`Move ${props.node.name}`">Move</button>
-                <button type="button" @click="emit('deleteFolder', props.node)" :aria-label="`Delete ${props.node.name}`">Delete</button>
-            </div>
+            <details class="item-menu">
+                <summary :aria-label="`Actions for ${props.node.name}`" title="Folder actions">
+                    <font-awesome-icon icon="ellipsis-vertical" />
+                </summary>
+                <div class="menu-popover" role="menu">
+                    <button type="button" role="menuitem" @click="handleFolderAction('create', $event)">
+                        <font-awesome-icon icon="folder-plus" />
+                        <span>New subfolder</span>
+                    </button>
+                    <button type="button" role="menuitem" @click="handleFolderAction('rename', $event)">
+                        <font-awesome-icon icon="pen" />
+                        <span>Rename</span>
+                    </button>
+                    <button type="button" role="menuitem" @click="handleFolderAction('move', $event)">
+                        <font-awesome-icon icon="arrow-right" />
+                        <span>Move folder</span>
+                    </button>
+                    <div class="menu-divider"></div>
+                    <button type="button" role="menuitem" class="danger-action" @click="handleFolderAction('delete', $event)">
+                        <font-awesome-icon icon="trash-can" />
+                        <span>Delete empty folder</span>
+                    </button>
+                </div>
+            </details>
         </div>
 
         <ul v-if="expanded" class="folder-children">
@@ -47,7 +90,7 @@ const expanded = ref(true);
                 v-for="folder in props.node.folders"
                 :key="folder.id"
                 :node="folder"
-                :active-tab-id="activeTabId"
+                :active-tab-id="props.activeTabId"
                 @create="emit('create', $event)"
                 @rename-folder="emit('renameFolder', $event)"
                 @move-folder="emit('moveFolder', $event)"
@@ -58,7 +101,7 @@ const expanded = ref(true);
             <li v-for="tab in props.node.tabs" :key="tab.id">
                 <LibraryTabRow
                     :tab="tab"
-                    :active="activeTabId === tab.id"
+                    :active="props.activeTabId === tab.id"
                     @rename="emit('renameTab', $event)"
                     @move="emit('moveTab', $event)"
                 />
@@ -76,79 +119,157 @@ li {
 }
 
 .folder-row {
+    position: relative;
     display: flex;
     align-items: center;
-    border-radius: 0.35rem;
-    position: relative;
+    min-height: 2.35rem;
+    margin: 0.1rem 0;
+    border-radius: 0.45rem;
+    transition: background-color 120ms ease;
 
     &:hover,
     &:focus-within {
-        background: rgba(128, 128, 128, 0.12);
+        background: var(--bs-tertiary-bg);
     }
 }
 
 .folder-toggle {
     display: flex;
-    gap: 0.4rem;
+    gap: 0.5rem;
     align-items: center;
     min-width: 0;
     flex: 1;
     border: 0;
-    padding: 0.4rem 0.35rem;
+    padding: 0.45rem 2.25rem 0.45rem 0.35rem;
     background: transparent;
-    color: inherit;
+    color: var(--bs-body-color);
     text-align: left;
 }
 
-.toggle-mark {
-    width: 0.8rem;
+.chevron {
+    width: 0.65rem;
+    flex: 0 0 0.65rem;
     color: var(--bs-secondary-color);
-    text-align: center;
+    font-size: 0.62rem;
+}
+
+.folder-icon {
+    width: 0.95rem;
+    flex: 0 0 0.95rem;
+    color: var(--bs-primary);
+    font-size: 0.86rem;
 }
 
 .folder-name {
     overflow: hidden;
+    min-width: 0;
     text-overflow: ellipsis;
     white-space: nowrap;
+    font-size: 0.86rem;
     font-weight: 600;
 }
 
-.folder-actions {
+.item-count {
+    margin-left: auto;
+    padding: 0.08rem 0.4rem;
+    border-radius: 999px;
+    background: rgba(var(--bs-secondary-rgb), 0.12);
+    color: var(--bs-secondary-color);
+    font-size: 0.68rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.item-menu {
     position: absolute;
-    top: 50%;
-    right: 0.2rem;
-    display: flex;
-    gap: 0.15rem;
-    padding: 0.1rem 0.2rem;
-    transform: translateY(-50%);
-    background: var(--bs-tertiary-bg);
-    border-radius: 0.25rem;
-    opacity: 0;
-    pointer-events: none;
+    right: 0.25rem;
+    z-index: 20;
 
-    .folder-row:hover &,
-    .folder-row:focus-within & {
-        opacity: 1;
-        pointer-events: auto;
-    }
-
-    button {
-        border: 0;
-        padding: 0.15rem;
-        background: transparent;
+    summary {
+        display: grid;
+        width: 1.75rem;
+        height: 1.75rem;
+        place-items: center;
+        border-radius: 50%;
         color: var(--bs-secondary-color);
-        font-size: 0.65rem;
+        cursor: pointer;
+        opacity: 0;
+        transition: opacity 120ms ease, color 120ms ease, background-color 120ms ease;
+        list-style: none;
+
+        &::-webkit-details-marker {
+            display: none;
+        }
 
         &:hover,
-        &:focus {
+        &:focus-visible {
+            background: rgba(var(--bs-secondary-rgb), 0.16);
             color: var(--bs-emphasis-color);
+            outline: none;
+        }
+    }
+
+    &[open] {
+        z-index: 30;
+
+        summary {
+            background: rgba(var(--bs-secondary-rgb), 0.16);
+            color: var(--bs-emphasis-color);
+            opacity: 1;
+        }
+    }
+
+    .folder-row:hover & summary,
+    .folder-row:focus-within & summary {
+        opacity: 1;
+    }
+}
+
+.menu-popover {
+    position: absolute;
+    top: calc(100% + 0.3rem);
+    right: 0;
+    display: grid;
+    min-width: 12rem;
+    padding: 0.35rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: 0.55rem;
+    background: var(--bs-body-bg);
+    box-shadow: 0 0.6rem 1.6rem rgba(0, 0, 0, 0.28);
+
+    button {
+        display: grid;
+        grid-template-columns: 1.25rem 1fr;
+        gap: 0.45rem;
+        align-items: center;
+        border: 0;
+        padding: 0.48rem 0.55rem;
+        border-radius: 0.35rem;
+        background: transparent;
+        color: var(--bs-body-color);
+        text-align: left;
+        font-size: 0.8rem;
+
+        &:hover,
+        &:focus-visible {
+            background: var(--bs-tertiary-bg);
+            outline: none;
+        }
+
+        &.danger-action {
+            color: var(--bs-danger-text-emphasis);
         }
     }
 }
 
+.menu-divider {
+    height: 1px;
+    margin: 0.25rem 0.35rem;
+    background: var(--bs-border-color);
+}
+
 .folder-children {
-    margin-left: 0.8rem;
-    padding-left: 0.45rem;
-    border-left: 1px solid var(--bs-border-color);
+    margin-left: 0.65rem;
+    padding-left: 0.65rem;
+    border-left: 1px solid rgba(var(--bs-secondary-rgb), 0.2);
 }
 </style>
