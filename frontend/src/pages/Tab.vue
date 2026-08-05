@@ -63,9 +63,14 @@ export default defineComponent({
             playbackRange: null,
 
             keyEvents: (e) => {
-                // Do not handle these tagName, because the only input is sync point, it is weird when play space to test the sync point
-                // It will type a space in the input instead of playing the music
-                // element.tagName === "INPUT" || element.tagName === "TEXTAREA" || element.isContentEditable
+                const element = e.target;
+                const isEditing = element instanceof HTMLInputElement ||
+                    element instanceof HTMLTextAreaElement ||
+                    element instanceof HTMLSelectElement ||
+                    (element instanceof HTMLElement && element.isContentEditable);
+                if (isEditing || document.querySelector('[aria-modal="true"]')) {
+                    return;
+                }
 
                 if (e.code === "Space") {
                     e.preventDefault();
