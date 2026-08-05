@@ -37,7 +37,9 @@
 
     "exclude": [
         "frontend",
-        "extra"
+        "extra",
+        ".beads",
+        "pm"
     ],
 
     // Run `deno fmt` to format your code

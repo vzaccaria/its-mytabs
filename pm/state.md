@@ -6,12 +6,12 @@ Updated: 2026-08-05
 
 Active (children + detail in bd; run `bd show <id>`):
 
-1. `mytabs-gd9` — Sidebar gerarchica e organizzazione tab in cartelle. Rende la libreria navigabile e gestibile senza tornare alla home. Open: `mytabs-gd9.1` persistenza e migrazione; `mytabs-gd9.2` API CRUD; `mytabs-gd9.3` sidebar e navigazione; `mytabs-gd9.4` interazioni di gestione; `mytabs-gd9.5` verifica end-to-end.
+None.
 
 Parked: none.
 
 ## Handoff
 
-Written: 2026-08-05 16:47 CEST · Main
+Written: 2026-08-05 17:23 CEST · Main
 
-Done: inizializzati PM bare e tracker Beads; registrati epic `mytabs-gd9`, contratto funzionale e cinque figli ordinati da dipendenze. State: applicazione esistente funzionante; feature non ancora implementata. Next: 1) aprire `mytabs-gd9.1` 2) definire persistenza e migrazione idempotente 3) proseguire lungo la catena delle dipendenze. Gotchas: i contenuti tab vivono in `data/tabs/<id>/`; `config.db` contiene auth e KV, non i file tab; una tab deve avere al massimo un `folderId`; la radice è implicita; cancellare una cartella non deve eliminare o spostare implicitamente contenuti. Blockers: none.
+Done: shipped and closed epic `mytabs-gd9` with children `.1`–`.6`: persistent hierarchical folders, migration, authenticated APIs, left sidebar navigation, management interactions, E2E verification, and collision-safe tab backups. State: working; `deno task test` passes 22/22, `deno task check` passes, production build succeeds, and the real server is running on port 47777. Next: run `bd ready` for new work. Gotchas: root is represented by `folderId: null`; `data/folders.json` is global while tab assignment lives in each tab's `config.json`; folder deletion rejects tabs or children; sidebar actions refresh the shared library store. Blockers: none.

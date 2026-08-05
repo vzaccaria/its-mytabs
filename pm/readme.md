@@ -9,8 +9,10 @@ Self-hosted web application for importing, organizing, viewing, and playing guit
 - `frontend/` is a Vue 3 and Vite single-page application. AlphaTab renders and plays supported score formats.
 - `backend/` is a Deno and Hono service providing authentication, tab, media, settings, and synchronization APIs.
 - `data/tabs/<id>/` is the tab content source of truth: each directory contains `tab.<format>`, metadata in `config.json`, and optional audio files.
+- `data/folders.json` stores the global folder hierarchy; each tab metadata object has a nullable `folderId`, with `null` representing the implicit root.
 - `data/config.db` stores Better Auth state and Deno KV data such as counters and user settings.
 - Frontend routes consume backend HTTP APIs; persisted tab metadata must be changed through the backend domain helpers rather than ad-hoc frontend storage.
+- The authenticated dashboard owns the persistent `LibrarySidebar`; `frontend/src/library.ts` is the shared reactive library state for the sidebar and home view.
 
 ## Build & test
 
@@ -28,5 +30,6 @@ The production UI is served at `http://localhost:47777`.
 
 - Validate persisted and API data with the existing Zod schemas in `backend/zod.ts`.
 - Preserve the per-tab directory layout and use `backend/tab.ts` helpers for metadata updates.
+- Folder mutations go through `backend/folder.ts`: sibling names are unique, cycles are invalid, and only empty folders may be deleted.
 - Keep authenticated mutations behind the existing login checks.
 - Prefer direct migrations and complete caller updates; do not leave legacy metadata paths or compatibility aliases.

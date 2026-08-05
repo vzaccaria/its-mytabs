@@ -1,7 +1,7 @@
 import { checkAudioFormat, checkFilename, flacToOgg, tabDir } from "./util.ts";
 import * as fs from "@std/fs";
 import * as path from "@std/path";
-import { AudioData, AudioDataSchema, ConfigJSON, ConfigJSONSchema, SyncRequest, TabInfo, TabInfoSchema, UpdateTabFav, UpdateTabInfo, Youtube, YoutubeSchema } from "./zod.ts";
+import { AudioData, AudioDataSchema, ConfigJSON, ConfigJSONSchema, SyncRequest, TabInfo, TabInfoSchema, UpdateTabFav, UpdateTabInfo, UpdateTabTitle, Youtube, YoutubeSchema } from "./zod.ts";
 import { kv } from "./db.ts";
 import sanitize from "sanitize-filename";
 import { supportedAudioFormatList, supportedFormatList } from "./common.ts";
@@ -257,9 +257,9 @@ export async function fixMissingTab(config: ConfigJSON): Promise<ConfigJSON> {
 
 // Replace Tab
 export async function replaceTab(tab: TabInfo, tabFileData: Uint8Array, ext: string, originalFilename: string) {
-    // Rename old file to filename.ext.timestamp
+    // Preserve every replaced version, including multiple replacements in the same millisecond.
     const oldFilePath = getTabFilePath(tab);
-    const renamedOldFilePath = oldFilePath + "." + Date.now().toString();
+    const renamedOldFilePath = `${oldFilePath}.${Date.now()}-${crypto.randomUUID()}`;
     await Deno.rename(oldFilePath, renamedOldFilePath);
 
     // Write new file
@@ -313,6 +313,11 @@ export async function updateTab(tab: TabInfo, data: UpdateTabInfo) {
     tab.title = data.title;
     tab.artist = data.artist;
     tab.public = data.public;
+    await writeTabInfo(tab);
+}
+
+export async function updateTabTitle(tab: TabInfo, data: UpdateTabTitle) {
+    tab.title = data.title;
     await writeTabInfo(tab);
 }
 

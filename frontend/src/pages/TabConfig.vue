@@ -6,6 +6,7 @@ import Vue3Dropzone from "@jaxtheprime/vue3-dropzone";
 import { supportedAudioFormatCommaString, supportedFormatCommaString } from "../../../backend/common.js";
 import SyncOptions from "../components/SyncOptions.vue";
 import { FontAwesomeIcon } from "../icon.ts";
+import { loadLibrary } from "../library.ts";
 
 const alphaTab = await import("@coderline/alphatab");
 
@@ -78,6 +79,7 @@ export default defineComponent({
                 });
 
                 await checkFetch(res);
+                await loadLibrary(true);
 
                 notify({
                     text: "Tab info updated successfully",
@@ -570,7 +572,8 @@ export default defineComponent({
     }
 }
 
-.youtube-item, .audio-item {
+.youtube-item,
+.audio-item {
     display: flex;
     gap: 15px;
     align-items: flex-start;

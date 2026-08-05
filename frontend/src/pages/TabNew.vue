@@ -5,6 +5,7 @@ import "@jaxtheprime/vue3-dropzone/dist/style.css";
 import { notify } from "@kyvg/vue3-notification";
 import { baseURL } from "../app.js";
 import { supportedFormatCommaString } from "../../../backend/common.js";
+import { loadLibrary } from "../library.ts";
 
 const alphaTab = await import("@coderline/alphatab");
 
@@ -67,6 +68,7 @@ export default defineComponent({
 
             const firstId = results.find((id) => id !== null);
             if (firstId) {
+                await loadLibrary(true);
                 this.$router.push(`/tab/${firstId}`);
             }
 
@@ -94,6 +96,7 @@ export default defineComponent({
                 const data = await res.json();
                 notify({ text: `Created ${type} tab`, type: "success" });
                 if (data.id) {
+                    await loadLibrary(true);
                     this.$router.push(`/tab/${data.id}`);
                 }
             } catch (e) {

@@ -4,6 +4,7 @@ import { notify } from "@kyvg/vue3-notification";
 import { baseURL, getSetting } from "../app.js";
 import { isLoggedIn } from "../auth-client.js";
 import TabItem from "../components/TabItem.vue";
+import { libraryState, loadLibrary } from "../library.ts";
 
 export default defineComponent({
     components: {
@@ -12,7 +13,7 @@ export default defineComponent({
 
     data() {
         return {
-            tabList: [],
+            libraryState,
             ready: false,
             isLoggedIn: false,
             searchQuery: "",
@@ -30,9 +31,7 @@ export default defineComponent({
         }
 
         try {
-            const res = await fetch(baseURL + "/api/tabs", { credentials: "include" });
-            const data = await res.json();
-            this.tabList = data.tabs;
+            await loadLibrary();
             this.ready = true;
 
             await this.$nextTick();
@@ -47,11 +46,11 @@ export default defineComponent({
 
     computed: {
         filteredTabList() {
-            if (!this.searchQuery.trim()) return this.tabList;
+            if (!this.searchQuery.trim()) return this.libraryState.tabs;
 
             const query = this.searchQuery.trim().toLowerCase();
 
-            return this.tabList.filter((tab) => {
+            return this.libraryState.tabs.filter((tab) => {
                 const title = (tab.title || "").toLowerCase();
                 const artist = (tab.artist || "").toLowerCase();
                 return title.includes(query) || artist.includes(query);
@@ -59,7 +58,7 @@ export default defineComponent({
         },
 
         favoritedTabs() {
-            return this.tabList.filter((tab) => tab.fav);
+            return this.libraryState.tabs.filter((tab) => tab.fav);
         },
 
         groupedTabs() {
@@ -96,7 +95,7 @@ export default defineComponent({
     methods: {
         handleFavToggled() {
             // Force re-render by creating a new array reference
-            this.tabList = [...this.tabList];
+            this.libraryState.tabs = [...this.libraryState.tabs];
         },
 
         async deleteTab(id, title, artist) {
@@ -109,7 +108,7 @@ export default defineComponent({
                 });
 
                 if (res.status === 200) {
-                    this.tabList = this.tabList.filter((tab) => tab.id !== id);
+                    await loadLibrary(true);
 
                     notify({
                         text: "Tab deleted successfully",

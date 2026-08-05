@@ -2,7 +2,18 @@ import { serve, ServerType } from "@hono/node-server";
 import { Context, Hono } from "@hono/hono";
 import * as fs from "@std/fs";
 import { auth, checkLogin, getCurrentSession, isFinishSetup, isLoggedIn } from "./auth.ts";
-import { SignUpSchema, SyncRequestSchema, UpdateTabFavSchema, UpdateTabInfoSchema, YoutubeAddDataSchema } from "./zod.ts";
+import {
+    AssignTabFolderSchema,
+    CreateFolderSchema,
+    MoveFolderSchema,
+    RenameFolderSchema,
+    SignUpSchema,
+    SyncRequestSchema,
+    UpdateTabFavSchema,
+    UpdateTabInfoSchema,
+    UpdateTabTitleSchema,
+    YoutubeAddDataSchema,
+} from "./zod.ts";
 import { db, hasUser, isInitDB, kv, migrate } from "./db.ts";
 import { cors } from "@hono/hono/cors";
 import { serveStatic } from "@hono/hono/deno";
@@ -29,6 +40,7 @@ import {
     updateConfigJSON,
     updateTab,
     updateTabFav,
+    updateTabTitle,
     updateYoutube,
 } from "./tab.ts";
 import { ZodError } from "zod";
@@ -36,6 +48,7 @@ import sanitize from "sanitize-filename";
 import "@std/dotenv/load";
 import { socketIO } from "./socket.ts";
 import * as cheerio from "cheerio";
+import { assignTabFolder, createFolder, deleteFolder, getFolders, migrateFolders, moveFolder, renameFolder } from "./folder.ts";
 
 let httpServer: ServerType;
 
@@ -47,6 +60,7 @@ export async function main() {
     }
 
     await migrate();
+    await migrateFolders();
 
     const frontendDir = getFrontendDir();
 
@@ -249,6 +263,64 @@ export async function main() {
         }
     });
 
+    // Get Library
+    app.get("/api/library", async (c) => {
+        try {
+            await checkLogin(c);
+            const [folders, tabs] = await Promise.all([getFolders(), getAllTabs()]);
+            return c.json({ ok: true, folders, tabs });
+        } catch (e) {
+            return generalError(c, e);
+        }
+    });
+
+    // Create Folder
+    app.post("/api/folders", async (c) => {
+        try {
+            await checkLogin(c);
+            const data = CreateFolderSchema.parse(await c.req.json());
+            const folder = await createFolder(data);
+            return c.json({ ok: true, folder });
+        } catch (e) {
+            return generalError(c, e);
+        }
+    });
+
+    // Rename Folder
+    app.post("/api/folder/:id", async (c) => {
+        try {
+            await checkLogin(c);
+            const data = RenameFolderSchema.parse(await c.req.json());
+            const folder = await renameFolder(c.req.param("id"), data);
+            return c.json({ ok: true, folder });
+        } catch (e) {
+            return generalError(c, e);
+        }
+    });
+
+    // Move Folder
+    app.post("/api/folder/:id/move", async (c) => {
+        try {
+            await checkLogin(c);
+            const data = MoveFolderSchema.parse(await c.req.json());
+            const folder = await moveFolder(c.req.param("id"), data);
+            return c.json({ ok: true, folder });
+        } catch (e) {
+            return generalError(c, e);
+        }
+    });
+
+    // Delete Empty Folder
+    app.delete("/api/folder/:id", async (c) => {
+        try {
+            await checkLogin(c);
+            await deleteFolder(c.req.param("id"));
+            return c.json({ ok: true });
+        } catch (e) {
+            return generalError(c, e);
+        }
+    });
+
     // Get Tab
     app.get("/api/tab/:id", async (c) => {
         try {
@@ -294,6 +366,31 @@ export async function main() {
             return c.json({
                 ok: true,
             });
+        } catch (e) {
+            return generalError(c, e);
+        }
+    });
+
+    // Rename Tab
+    app.post("/api/tab/:id/title", async (c) => {
+        try {
+            await checkLogin(c);
+            const data = UpdateTabTitleSchema.parse(await c.req.json());
+            const tab = await getTab(c.req.param("id"));
+            await updateTabTitle(tab, data);
+            return c.json({ ok: true, tab });
+        } catch (e) {
+            return generalError(c, e);
+        }
+    });
+
+    // Assign Tab to Folder
+    app.post("/api/tab/:id/folder", async (c) => {
+        try {
+            await checkLogin(c);
+            const data = AssignTabFolderSchema.parse(await c.req.json());
+            await assignTabFolder(c.req.param("id"), data);
+            return c.json({ ok: true });
         } catch (e) {
             return generalError(c, e);
         }

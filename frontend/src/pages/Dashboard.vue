@@ -4,6 +4,7 @@ import { BButton, BButtonGroup, BFormInput, BSpinner } from "bootstrap-vue-next"
 import { authClient, isLoggedIn } from "../auth-client.ts";
 import { notify } from "@kyvg/vue3-notification";
 import Logo from "../components/Logo.vue";
+import LibrarySidebar from "../components/LibrarySidebar.vue";
 
 export default defineComponent({
     components: {
@@ -12,6 +13,7 @@ export default defineComponent({
         BFormInput,
         BSpinner,
         Logo,
+        LibrarySidebar,
     },
     data() {
         return {
@@ -82,9 +84,14 @@ export default defineComponent({
             </div>
         </div>
 
-        <router-view v-slot="{ Component }">
-            <component :is="Component" @setFixedHeader="onSetFixedHeader" />
-        </router-view>
+        <div class="dashboard-body">
+            <LibrarySidebar v-if="ready && isLoggedIn" />
+            <main class="dashboard-content">
+                <router-view v-slot="{ Component }">
+                    <component :is="Component" @setFixedHeader="onSetFixedHeader" />
+                </router-view>
+            </main>
+        </div>
     </div>
 </template>
 
@@ -104,6 +111,17 @@ $navHeight: 100px;
         margin-bottom: 0;
         background-color: #212529;
     }
+}
+
+.dashboard-body {
+    display: flex;
+    align-items: flex-start;
+    min-width: 0;
+}
+
+.dashboard-content {
+    min-width: 0;
+    flex: 1;
 }
 
 .my-navbar {

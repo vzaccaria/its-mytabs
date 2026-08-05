@@ -34,6 +34,16 @@ const {
     updateYoutube,
     removeYoutube,
 } = await import("./tab.ts");
+const {
+    assignTabFolder,
+    createFolder,
+    deleteFolder,
+    folderStorePath,
+    getFolders,
+    migrateFolders,
+    moveFolder,
+    renameFolder,
+} = await import("./folder.ts");
 const { db, kv } = await import("./db.ts");
 
 Deno.test("tabExists - non-existent tab", async () => {
@@ -511,6 +521,67 @@ Deno.test("removeYoutube", async () => {
     config = await getConfigJSON(id);
     assertExists(config);
     assertEquals(config!.youtube.length, 0);
+});
+
+Deno.test("folder hierarchy persists and enforces tree invariants", async () => {
+    const tabId = await createTab(new Uint8Array([1, 2, 3]), "gp", "Legacy Tab", "", "legacy.gp");
+
+    // Simulate a config created before folder support.
+    const configPath = getConfigJSONPath(tabId);
+    const legacyConfig = JSON.parse(await Deno.readTextFile(configPath));
+    delete legacyConfig.tab.folderId;
+    await Deno.writeTextFile(configPath, JSON.stringify(legacyConfig, null, 2));
+
+    await migrateFolders();
+    await migrateFolders();
+
+    const migratedConfig = JSON.parse(await Deno.readTextFile(configPath));
+    assertEquals(migratedConfig.tab.folderId, null);
+    assertEquals(await fs.exists(folderStorePath), true);
+
+    const root = await createFolder({ name: "Lessons", parentId: null });
+    const child = await createFolder({ name: "Beginner", parentId: root.id });
+    assertEquals(await getFolders(), [root, child]);
+
+    await assertRejects(
+        () => createFolder({ name: "Lessons", parentId: null }),
+        Error,
+        "already exists",
+    );
+    await assertRejects(
+        () => createFolder({ name: "Missing parent", parentId: crypto.randomUUID() }),
+        Error,
+        "Parent folder not found",
+    );
+    await assertRejects(
+        () => moveFolder(root.id, { parentId: child.id }),
+        Error,
+        "cycle",
+    );
+
+    const renamed = await renameFolder(child.id, { name: "First Steps" });
+    assertEquals(renamed.name, "First Steps");
+
+    await assignTabFolder(tabId, { folderId: child.id });
+    const assignedConfig = await getConfigJSON(tabId);
+    assertExists(assignedConfig);
+    assertEquals(assignedConfig.tab.folderId, child.id);
+
+    await assertRejects(
+        () => deleteFolder(child.id),
+        Error,
+        "contains tabs",
+    );
+    await assertRejects(
+        () => assignTabFolder(tabId, { folderId: crypto.randomUUID() }),
+        Error,
+        "Folder not found",
+    );
+
+    await assignTabFolder(tabId, { folderId: null });
+    await deleteFolder(child.id);
+    await deleteFolder(root.id);
+    assertEquals(await getFolders(), []);
 });
 
 // Clean up

@@ -69,6 +69,17 @@ Deno.test({
         const res3 = await fetch(`${baseURL}/api/tab/${encodeURIComponent(id)}/file`, { method: "GET" });
         const j3 = await res3.json();
         assertEquals(res3.status, 400);
+
+        // Library management is private.
+        const resLibrary = await fetch(`${baseURL}/api/library`);
+        assertEquals(resLibrary.status, 400);
+
+        const resCreateFolder = await fetch(`${baseURL}/api/folders`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: "Private", parentId: null }),
+        });
+        assertEquals(resCreateFolder.status, 400);
     },
 });
 
@@ -169,6 +180,96 @@ Deno.test({
         assertEquals(resTab.status, 200);
         const tabJson = await resTab.json();
         assertEquals(tabJson.ok, true);
+
+        // Create and manage a nested folder tree.
+        const createRootRes = await fetch(`${baseURL}/api/folders`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Cookie: cookiePair },
+            body: JSON.stringify({ name: "Lessons", parentId: null }),
+        });
+        assertEquals(createRootRes.status, 200);
+        const root = (await createRootRes.json()).folder;
+        assertExists(root.id);
+
+        const createChildRes = await fetch(`${baseURL}/api/folders`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Cookie: cookiePair },
+            body: JSON.stringify({ name: "Beginner", parentId: root.id }),
+        });
+        assertEquals(createChildRes.status, 200);
+        const child = (await createChildRes.json()).folder;
+        assertExists(child.id);
+
+        const renameFolderRes = await fetch(`${baseURL}/api/folder/${encodeURIComponent(child.id)}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Cookie: cookiePair },
+            body: JSON.stringify({ name: "First Steps" }),
+        });
+        assertEquals(renameFolderRes.status, 200);
+
+        const assignRes = await fetch(`${baseURL}/api/tab/${encodeURIComponent(id)}/folder`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Cookie: cookiePair },
+            body: JSON.stringify({ folderId: child.id }),
+        });
+        assertEquals(assignRes.status, 200);
+
+        const renameTabRes = await fetch(`${baseURL}/api/tab/${encodeURIComponent(id)}/title`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Cookie: cookiePair },
+            body: JSON.stringify({ title: "Renamed in Sidebar" }),
+        });
+        assertEquals(renameTabRes.status, 200);
+
+        const cycleRes = await fetch(`${baseURL}/api/folder/${encodeURIComponent(root.id)}/move`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Cookie: cookiePair },
+            body: JSON.stringify({ parentId: child.id }),
+        });
+        assertEquals(cycleRes.status, 400);
+
+        const nonEmptyDeleteRes = await fetch(`${baseURL}/api/folder/${encodeURIComponent(child.id)}`, {
+            method: "DELETE",
+            headers: { Cookie: cookiePair },
+        });
+        assertEquals(nonEmptyDeleteRes.status, 400);
+
+        const moveChildRes = await fetch(`${baseURL}/api/folder/${encodeURIComponent(child.id)}/move`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Cookie: cookiePair },
+            body: JSON.stringify({ parentId: null }),
+        });
+        assertEquals(moveChildRes.status, 200);
+
+        const deleteRootRes = await fetch(`${baseURL}/api/folder/${encodeURIComponent(root.id)}`, {
+            method: "DELETE",
+            headers: { Cookie: cookiePair },
+        });
+        assertEquals(deleteRootRes.status, 200);
+
+        const unassignRes = await fetch(`${baseURL}/api/tab/${encodeURIComponent(id)}/folder`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Cookie: cookiePair },
+            body: JSON.stringify({ folderId: null }),
+        });
+        assertEquals(unassignRes.status, 200);
+
+        const deleteChildRes = await fetch(`${baseURL}/api/folder/${encodeURIComponent(child.id)}`, {
+            method: "DELETE",
+            headers: { Cookie: cookiePair },
+        });
+        assertEquals(deleteChildRes.status, 200);
+
+        const libraryRes = await fetch(`${baseURL}/api/library`, {
+            headers: { Cookie: cookiePair },
+        });
+        assertEquals(libraryRes.status, 200);
+        const library = await libraryRes.json();
+        assertEquals(library.folders, []);
+        const renamedTab = library.tabs.find((candidate: { id: string }) => candidate.id === id);
+        assertExists(renamedTab);
+        assertEquals(renamedTab.title, "Renamed in Sidebar");
+        assertEquals(renamedTab.folderId, null);
 
         // Add audio and request it with cookie
         const { getTab } = await import("./tab.ts");
