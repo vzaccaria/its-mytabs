@@ -12,7 +12,7 @@ Self-hosted web application for importing, organizing, viewing, and playing guit
 - `data/folders.json` stores the global folder hierarchy; each tab metadata object has a nullable `folderId`, with `null` representing the implicit root.
 - `data/config.db` stores Better Auth state and Deno KV data such as counters and user settings.
 - Frontend routes consume backend HTTP APIs; persisted tab metadata must be changed through the backend domain helpers rather than ad-hoc frontend storage.
-- The authenticated dashboard owns the persistent `LibrarySidebar`; `frontend/src/library.ts` is the shared reactive library state for the sidebar and home view. Sidebar width is client-local, while dropped score files are parsed in the browser and uploaded through authenticated `/api/new-tab` with an optional folder destination.
+- The authenticated dashboard owns the persistent `LibrarySidebar`; `frontend/src/library.ts` is the shared reactive library state for the sidebar and home view. Sidebar width is client-local. Dropped score files are parsed in the browser and uploaded through authenticated `/api/new-tab`; existing tabs use checkbox multi-selection plus the `application/x-its-mytabs-tabs` drag payload to change `folderId`.
 
 ## Build & test
 

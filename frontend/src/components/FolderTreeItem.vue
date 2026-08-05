@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { TAB_DRAG_MIME } from "../library.ts";
 import LibraryTabRow from "./LibraryTabRow.vue";
 import type { LibraryFolder, LibraryFolderNode, LibraryTab } from "../library.ts";
 
 const props = defineProps<{
     node: LibraryFolderNode;
     activeTabId: string | null;
+    selectedTabIds: Set<string>;
 }>();
 
 const emit = defineEmits<{
@@ -14,55 +16,91 @@ const emit = defineEmits<{
     moveFolder: [folder: LibraryFolder];
     deleteFolder: [folder: LibraryFolder];
     renameTab: [tab: LibraryTab];
-    moveTab: [tab: LibraryTab];
     deleteTab: [tab: LibraryTab];
+    toggleTabSelection: [tab: LibraryTab];
+    selectOnly: [tab: LibraryTab];
     dropFiles: [files: File[], folderId: string];
+    dropTabs: [tabIds: string[], folderId: string];
 }>();
 
 const expanded = ref(true);
 const isDropTarget = ref(false);
+const dropKind = ref<"files" | "tabs" | null>(null);
 let dragDepth = 0;
 
 function hasDraggedFiles(event: DragEvent): boolean {
     return Array.from(event.dataTransfer?.types ?? []).includes("Files");
 }
 
+function hasDraggedTabs(event: DragEvent): boolean {
+    return Array.from(event.dataTransfer?.types ?? []).includes(TAB_DRAG_MIME);
+}
+
+function acceptedDropKind(event: DragEvent): "files" | "tabs" | null {
+    if (hasDraggedTabs(event)) return "tabs";
+    if (hasDraggedFiles(event)) return "files";
+    return null;
+}
+
 function handleDragEnter(event: DragEvent): void {
-    if (!hasDraggedFiles(event)) return;
+    const kind = acceptedDropKind(event);
+    if (!kind) return;
     event.preventDefault();
     event.stopPropagation();
     dragDepth += 1;
     isDropTarget.value = true;
+    dropKind.value = kind;
 }
 
 function handleDragOver(event: DragEvent): void {
-    if (!hasDraggedFiles(event)) return;
+    const kind = acceptedDropKind(event);
+    if (!kind) return;
     event.preventDefault();
     event.stopPropagation();
-    if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+    if (event.dataTransfer) event.dataTransfer.dropEffect = kind === "tabs" ? "move" : "copy";
 }
 
 function handleDragLeave(event: DragEvent): void {
-    if (!hasDraggedFiles(event)) return;
+    if (!acceptedDropKind(event)) return;
     event.preventDefault();
     event.stopPropagation();
     dragDepth = Math.max(0, dragDepth - 1);
     isDropTarget.value = dragDepth > 0;
+    if (!isDropTarget.value) dropKind.value = null;
 }
 
 function handleDrop(event: DragEvent): void {
-    if (!hasDraggedFiles(event)) return;
+    const kind = acceptedDropKind(event);
+    if (!kind || !event.dataTransfer) return;
     event.preventDefault();
     event.stopPropagation();
     dragDepth = 0;
     isDropTarget.value = false;
+    dropKind.value = null;
     expanded.value = true;
-    const files = Array.from(event.dataTransfer?.files ?? []);
+
+    if (kind === "tabs") {
+        try {
+            const tabIds = JSON.parse(event.dataTransfer.getData(TAB_DRAG_MIME));
+            if (Array.isArray(tabIds) && tabIds.every((id) => typeof id === "string")) {
+                emit("dropTabs", [...new Set(tabIds)], props.node.id);
+            }
+        } catch {
+            // Ignore malformed drags from outside the library.
+        }
+        return;
+    }
+
+    const files = Array.from(event.dataTransfer.files);
     if (files.length > 0) emit("dropFiles", files, props.node.id);
 }
 
 function forwardDropFiles(files: File[], folderId: string): void {
     emit("dropFiles", files, folderId);
+}
+
+function forwardDropTabs(tabIds: string[], folderId: string): void {
+    emit("dropTabs", tabIds, folderId);
 }
 
 function countTabs(node: LibraryFolderNode): number {
@@ -110,7 +148,8 @@ function handleFolderAction(action: "create" | "rename" | "move" | "delete", eve
                 <font-awesome-icon class="chevron" :icon="expanded ? 'chevron-down' : 'chevron-right'" />
                 <font-awesome-icon class="folder-icon" :icon="expanded ? 'folder-open' : 'folder'" />
                 <span class="folder-name">{{ props.node.name }}</span>
-                <span v-if="tabCount > 0" class="item-count">{{ tabCount }}</span>
+                <span v-if="dropKind" class="drop-label">{{ dropKind === "tabs" ? "Move here" : "Import here" }}</span>
+                <span v-if="tabCount > 0 && !dropKind" class="item-count">{{ tabCount }}</span>
             </button>
             <details class="item-menu">
                 <summary :aria-label="`Actions for ${props.node.name}`" title="Folder actions">
@@ -144,21 +183,27 @@ function handleFolderAction(action: "create" | "rename" | "move" | "delete", eve
                 :key="folder.id"
                 :node="folder"
                 :active-tab-id="props.activeTabId"
+                :selected-tab-ids="props.selectedTabIds"
                 @create="emit('create', $event)"
                 @rename-folder="emit('renameFolder', $event)"
                 @move-folder="emit('moveFolder', $event)"
                 @delete-folder="emit('deleteFolder', $event)"
                 @rename-tab="emit('renameTab', $event)"
-                @move-tab="emit('moveTab', $event)"
+                @toggle-tab-selection="emit('toggleTabSelection', $event)"
+                @select-only="emit('selectOnly', $event)"
                 @delete-tab="emit('deleteTab', $event)"
                 @drop-files="forwardDropFiles"
+                @drop-tabs="forwardDropTabs"
             />
             <li v-for="tab in props.node.tabs" :key="tab.id">
                 <LibraryTabRow
                     :tab="tab"
                     :active="props.activeTabId === tab.id"
+                    :selected="props.selectedTabIds.has(tab.id)"
+                    :selected-tab-ids="props.selectedTabIds"
                     @rename="emit('renameTab', $event)"
-                    @move="emit('moveTab', $event)"
+                    @toggle-selection="emit('toggleTabSelection', $event)"
+                    @select-only="emit('selectOnly', $event)"
                     @delete="emit('deleteTab', $event)"
                 />
             </li>
@@ -228,6 +273,14 @@ li {
     white-space: nowrap;
     font-size: 0.86rem;
     font-weight: 600;
+}
+
+.drop-label {
+    margin-left: auto;
+    color: var(--bs-primary-text-emphasis);
+    font-size: 0.7rem;
+    font-weight: 700;
+    white-space: nowrap;
 }
 
 .item-count {

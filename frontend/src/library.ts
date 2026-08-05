@@ -1,6 +1,8 @@
 import { reactive } from "vue";
 import { baseURL, checkFetch } from "./app.ts";
 
+export const TAB_DRAG_MIME = "application/x-its-mytabs-tabs";
+
 export interface LibraryFolder {
     id: string;
     name: string;

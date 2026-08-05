@@ -1,25 +1,61 @@
 <script setup lang="ts">
+import { ref } from "vue";
+import { TAB_DRAG_MIME } from "../library.ts";
 import type { LibraryTab } from "../library.ts";
 
 const props = defineProps<{
     tab: LibraryTab;
     active: boolean;
+    selected: boolean;
+    selectedTabIds: Set<string>;
 }>();
 
 const emit = defineEmits<{
     rename: [tab: LibraryTab];
-    move: [tab: LibraryTab];
     delete: [tab: LibraryTab];
+    toggleSelection: [tab: LibraryTab];
+    selectOnly: [tab: LibraryTab];
 }>();
 
-function handleAction(action: "rename" | "move" | "delete", event: MouseEvent): void {
+const isDragging = ref(false);
+
+function handleAction(action: "rename" | "delete", event: MouseEvent): void {
     (event.currentTarget as HTMLElement).closest("details")?.removeAttribute("open");
     emit(action, props.tab);
+}
+
+function beginDrag(event: DragEvent): void {
+    if (!event.dataTransfer) return;
+    const tabIds = props.selected ? [...props.selectedTabIds] : [props.tab.id];
+    if (!props.selected) emit("selectOnly", props.tab);
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData(TAB_DRAG_MIME, JSON.stringify(tabIds));
+    event.dataTransfer.setData("text/plain", tabIds.join(","));
+    isDragging.value = true;
+}
+
+function finishDrag(): void {
+    isDragging.value = false;
 }
 </script>
 
 <template>
-    <div class="library-tab-row" :class="{ active: props.active }">
+    <div
+        class="library-tab-row"
+        :class="{ active: props.active, selected: props.selected, dragging: isDragging }"
+        draggable="true"
+        @dragstart="beginDrag"
+        @dragend="finishDrag"
+    >
+        <label class="selection-control" :title="`Select ${props.tab.title}`">
+            <input
+                type="checkbox"
+                :checked="props.selected"
+                :aria-label="`Select ${props.tab.title}`"
+                @click.stop
+                @change="emit('toggleSelection', props.tab)"
+            />
+        </label>
         <router-link :to="`/tab/${props.tab.id}`" class="tab-link" :title="props.tab.title">
             <span class="tab-icon" aria-hidden="true"><font-awesome-icon icon="file" /></span>
             <span class="tab-title">{{ props.tab.title }}</span>
@@ -32,10 +68,6 @@ function handleAction(action: "rename" | "move" | "delete", event: MouseEvent): 
                 <button type="button" role="menuitem" @click="handleAction('rename', $event)">
                     <font-awesome-icon icon="pen" />
                     <span>Rename</span>
-                </button>
-                <button type="button" role="menuitem" @click="handleAction('move', $event)">
-                    <font-awesome-icon icon="arrow-right" />
-                    <span>Move to folder</span>
                 </button>
                 <div class="menu-divider"></div>
                 <button type="button" role="menuitem" class="danger-action" @click="handleAction('delete', $event)">
@@ -76,6 +108,32 @@ function handleAction(action: "rename" | "move" | "delete", event: MouseEvent): 
             color: var(--bs-primary);
         }
     }
+
+    &.selected {
+        background: rgba(var(--bs-primary-rgb), 0.2);
+        box-shadow: inset 3px 0 var(--bs-primary);
+    }
+
+    &.dragging {
+        opacity: 0.45;
+    }
+}
+
+.selection-control {
+    display: grid;
+    width: 1.6rem;
+    flex: 0 0 1.6rem;
+    place-items: center;
+    align-self: stretch;
+    cursor: pointer;
+
+    input {
+        width: 0.9rem;
+        height: 0.9rem;
+        margin: 0;
+        accent-color: var(--bs-primary);
+        cursor: pointer;
+    }
 }
 
 .tab-link {
@@ -84,7 +142,7 @@ function handleAction(action: "rename" | "move" | "delete", event: MouseEvent): 
     align-items: center;
     min-width: 0;
     flex: 1;
-    padding: 0.45rem 2.25rem 0.45rem 0.6rem;
+    padding: 0.45rem 2.25rem 0.45rem 0;
     color: var(--bs-body-color);
     text-decoration: none;
 }
@@ -145,7 +203,8 @@ function handleAction(action: "rename" | "move" | "delete", event: MouseEvent): 
 
     .library-tab-row:hover & summary,
     .library-tab-row:focus-within & summary,
-    .library-tab-row.active & summary {
+    .library-tab-row.active & summary,
+    .library-tab-row.selected & summary {
         opacity: 1;
     }
 }

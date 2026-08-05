@@ -3,12 +3,12 @@ import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { supportedFormatCommaString, supportedFormatList } from "../../../backend/common.ts";
 import { baseURL, checkFetch, generalError, successMessage } from "../app.ts";
-import { buildLibraryTree, libraryState, loadLibrary } from "../library.ts";
+import { buildLibraryTree, libraryState, loadLibrary, TAB_DRAG_MIME } from "../library.ts";
 import type { LibraryFolder, LibraryFolderNode, LibraryTab } from "../library.ts";
 import FolderTreeItem from "./FolderTreeItem.vue";
 import LibraryTabRow from "./LibraryTabRow.vue";
 
-type EditorKind = "create-folder" | "rename-folder" | "move-folder" | "rename-tab" | "move-tab";
+type EditorKind = "create-folder" | "rename-folder" | "move-folder" | "rename-tab";
 
 interface Editor {
     kind: EditorKind;
@@ -38,12 +38,16 @@ const sidebarWidth = ref(300);
 const isResizing = ref(false);
 const isUploading = ref(false);
 const uploadProgress = ref("");
+const isMovingTabs = ref(false);
+const selectedTabIds = ref<Set<string>>(new Set());
+const rootDropKind = ref<"files" | "tabs" | null>(null);
 const isRootDropTarget = ref(false);
 let resizeStartX = 0;
 let resizeStartWidth = 0;
 let rootDragDepth = 0;
 const tree = computed(() => buildLibraryTree());
 const activeTabId = computed(() => typeof route.params.id === "string" ? route.params.id : null);
+const selectedTabCount = computed(() => selectedTabIds.value.size);
 const maxSidebarWidth = computed(() => {
     if (typeof window === "undefined") return MAX_SIDEBAR_WIDTH;
     return Math.max(MIN_SIDEBAR_WIDTH, Math.min(MAX_SIDEBAR_WIDTH, window.innerWidth - MAIN_MIN_WIDTH));
@@ -113,32 +117,62 @@ function hasDraggedFiles(event: DragEvent): boolean {
     return Array.from(event.dataTransfer?.types ?? []).includes("Files");
 }
 
+function hasDraggedTabs(event: DragEvent): boolean {
+    return Array.from(event.dataTransfer?.types ?? []).includes(TAB_DRAG_MIME);
+}
+
+function acceptedRootDropKind(event: DragEvent): "files" | "tabs" | null {
+    if (hasDraggedTabs(event)) return "tabs";
+    if (hasDraggedFiles(event)) return "files";
+    return null;
+}
+
+function draggedTabIds(event: DragEvent): string[] {
+    if (!event.dataTransfer) return [];
+    try {
+        const ids = JSON.parse(event.dataTransfer.getData(TAB_DRAG_MIME));
+        return Array.isArray(ids) && ids.every((id) => typeof id === "string") ? [...new Set(ids)] : [];
+    } catch {
+        return [];
+    }
+}
+
 function handleRootDragEnter(event: DragEvent): void {
-    if (!hasDraggedFiles(event)) return;
+    const kind = acceptedRootDropKind(event);
+    if (!kind) return;
     event.preventDefault();
     rootDragDepth += 1;
     isRootDropTarget.value = true;
+    rootDropKind.value = kind;
 }
 
 function handleRootDragOver(event: DragEvent): void {
-    if (!hasDraggedFiles(event)) return;
+    const kind = acceptedRootDropKind(event);
+    if (!kind) return;
     event.preventDefault();
-    if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+    if (event.dataTransfer) event.dataTransfer.dropEffect = kind === "tabs" ? "move" : "copy";
 }
 
 function handleRootDragLeave(event: DragEvent): void {
-    if (!hasDraggedFiles(event)) return;
+    if (!acceptedRootDropKind(event)) return;
     event.preventDefault();
     rootDragDepth = Math.max(0, rootDragDepth - 1);
     isRootDropTarget.value = rootDragDepth > 0;
+    if (!isRootDropTarget.value) rootDropKind.value = null;
 }
 
 async function handleRootDrop(event: DragEvent): Promise<void> {
-    if (!hasDraggedFiles(event)) return;
+    const kind = acceptedRootDropKind(event);
+    if (!kind || !event.dataTransfer) return;
     event.preventDefault();
     rootDragDepth = 0;
     isRootDropTarget.value = false;
-    await uploadTabFiles(Array.from(event.dataTransfer?.files ?? []), null);
+    rootDropKind.value = null;
+    if (kind === "tabs") {
+        await moveTabsByDrop(draggedTabIds(event), null);
+    } else {
+        await uploadTabFiles(Array.from(event.dataTransfer.files), null);
+    }
 }
 
 function fileExtension(file: File): string {
@@ -147,6 +181,66 @@ function fileExtension(file: File): string {
 
 function describeError(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
+}
+
+function toggleTabSelection(tab: LibraryTab): void {
+    const next = new Set(selectedTabIds.value);
+    if (next.has(tab.id)) next.delete(tab.id);
+    else next.add(tab.id);
+    selectedTabIds.value = next;
+}
+
+function selectOnly(tab: LibraryTab): void {
+    selectedTabIds.value = new Set([tab.id]);
+}
+
+function clearTabSelection(): void {
+    selectedTabIds.value = new Set();
+}
+
+async function moveTabsByDrop(tabIds: string[], folderId: string | null): Promise<void> {
+    if (isMovingTabs.value || tabIds.length === 0) return;
+
+    const tabsById = new Map(libraryState.tabs.map((tab) => [tab.id, tab]));
+    const tabs = [...new Set(tabIds)].map((id) => tabsById.get(id)).filter((tab): tab is LibraryTab => tab !== undefined);
+    const tabsToMove = tabs.filter((tab) => tab.folderId !== folderId);
+    if (tabsToMove.length === 0) {
+        clearTabSelection();
+        return;
+    }
+
+    isMovingTabs.value = true;
+    const movedIds: string[] = [];
+    const failures: string[] = [];
+    try {
+        for (const tab of tabsToMove) {
+            try {
+                const response = await fetch(baseURL + `/api/tab/${encodeURIComponent(tab.id)}/folder`, {
+                    method: "POST",
+                    credentials: "include",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ folderId }),
+                });
+                await checkFetch(response);
+                movedIds.push(tab.id);
+            } catch (error) {
+                failures.push(`${tab.title}: ${describeError(error)}`);
+            }
+        }
+
+        if (movedIds.length > 0) {
+            await loadLibrary(true);
+            const remainingSelection = new Set(selectedTabIds.value);
+            for (const id of movedIds) remainingSelection.delete(id);
+            selectedTabIds.value = remainingSelection;
+            successMessage(`${movedIds.length} tab${movedIds.length === 1 ? "" : "s"} moved`);
+        }
+        if (failures.length > 0) {
+            generalError(new Error(failures.join("\n")));
+        }
+    } finally {
+        isMovingTabs.value = false;
+    }
 }
 
 async function uploadTabFiles(files: File[], folderId: string | null): Promise<void> {
@@ -233,7 +327,6 @@ const editorUsesName = computed(() => {
 const editorDescription = computed(() => {
     const kind = editor.value?.kind;
     if (kind === "move-folder") return "Choose a new parent. Moving to Library root removes the current parent.";
-    if (kind === "move-tab") return "Choose the folder where this tab should appear.";
     if (kind === "create-folder") return "Folders keep related lessons together and can contain subfolders.";
     return "Use a short, recognizable name so it stays readable in the library.";
 });
@@ -284,17 +377,6 @@ function beginRenameTab(tab: LibraryTab): void {
     };
 }
 
-function beginMoveTab(tab: LibraryTab): void {
-    editor.value = {
-        kind: "move-tab",
-        id: tab.id,
-        label: `Move ${tab.title}`,
-        value: tab.title,
-        destinationId: tab.folderId ?? "",
-        parentId: null,
-    };
-}
-
 async function mutateLibrary(path: string, method: string, body: unknown, message: string): Promise<boolean> {
     isSaving.value = true;
     try {
@@ -339,9 +421,6 @@ async function submitEditor(): Promise<void> {
         case "rename-tab":
             await mutateLibrary(`/api/tab/${encodeURIComponent(current.id)}/title`, "POST", { title: current.value }, "Tab renamed");
             break;
-        case "move-tab":
-            await mutateLibrary(`/api/tab/${encodeURIComponent(current.id)}/folder`, "POST", { folderId: current.destinationId || null }, "Tab moved");
-            break;
     }
 }
 
@@ -360,6 +439,11 @@ async function removeTab(tab: LibraryTab): Promise<void> {
     const label = tab.artist ? `${tab.artist} — ${tab.title}` : tab.title;
     if (!window.confirm(`Delete "${label}" and its associated media?`)) return;
     const deleted = await mutateLibrary(`/api/tab/${encodeURIComponent(tab.id)}`, "DELETE", undefined, "Tab deleted");
+    if (deleted) {
+        const next = new Set(selectedTabIds.value);
+        next.delete(tab.id);
+        selectedTabIds.value = next;
+    }
     if (deleted && activeTabId.value === tab.id) {
         await router.push("/");
     }
@@ -395,6 +479,13 @@ onMounted(async () => {
                 <span>New</span>
             </button>
         </header>
+        <div v-if="selectedTabCount > 0" class="selection-status" role="status">
+            <span><strong>{{ selectedTabCount }}</strong> selected</span>
+            <span>{{ isMovingTabs ? "Moving…" : "Drag to a folder" }}</span>
+            <button type="button" aria-label="Clear tab selection" title="Clear selection" :disabled="isMovingTabs" @click="clearTabSelection">
+                <font-awesome-icon icon="xmark" />
+            </button>
+        </div>
         <div v-if="isUploading" class="upload-status" role="status">
             <span class="upload-spinner" aria-hidden="true"></span>
             Importing tabs {{ uploadProgress }}
@@ -405,14 +496,17 @@ onMounted(async () => {
             <div
                 class="root-label"
                 :class="{ 'drop-target': isRootDropTarget }"
-                title="Drop tab files into Library root"
+                title="Drop selected tabs or tab files into Library root"
                 @dragenter="handleRootDragEnter"
                 @dragover="handleRootDragOver"
                 @dragleave="handleRootDragLeave"
                 @drop="handleRootDrop"
             >
-                <span><font-awesome-icon icon="folder-open" /> {{ isRootDropTarget ? "Drop tabs here" : "Library root" }}</span>
-                <span v-if="tree.tabs.length > 0" class="root-count">{{ tree.tabs.length }}</span>
+                <span>
+                    <font-awesome-icon icon="folder-open" />
+                    {{ rootDropKind === "tabs" ? "Move here" : rootDropKind === "files" ? "Import here" : "Library root" }}
+                </span>
+                <span v-if="tree.tabs.length > 0 && !rootDropKind" class="root-count">{{ tree.tabs.length }}</span>
             </div>
             <ul class="library-tree">
                 <FolderTreeItem
@@ -420,21 +514,27 @@ onMounted(async () => {
                     :key="folder.id"
                     :node="folder"
                     :active-tab-id="activeTabId"
+                    :selected-tab-ids="selectedTabIds"
                     @create="beginCreateFolder"
                     @rename-folder="beginRenameFolder"
                     @move-folder="beginMoveFolder"
                     @delete-folder="removeFolder"
                     @rename-tab="beginRenameTab"
-                    @move-tab="beginMoveTab"
+                    @toggle-tab-selection="toggleTabSelection"
+                    @select-only="selectOnly"
                     @delete-tab="removeTab"
                     @drop-files="uploadTabFiles"
+                    @drop-tabs="moveTabsByDrop"
                 />
                 <li v-for="tab in tree.tabs" :key="tab.id">
                     <LibraryTabRow
                         :tab="tab"
                         :active="activeTabId === tab.id"
+                        :selected="selectedTabIds.has(tab.id)"
+                        :selected-tab-ids="selectedTabIds"
                         @rename="beginRenameTab"
-                        @move="beginMoveTab"
+                        @toggle-selection="toggleTabSelection"
+                        @select-only="selectOnly"
                         @delete="removeTab"
                     />
                 </li>
@@ -540,6 +640,44 @@ onMounted(async () => {
     gap: 0.75rem;
     margin-bottom: 1rem;
     padding: 0 0.25rem;
+}
+
+.selection-status {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 0.45rem;
+    align-items: center;
+    margin: -0.35rem 0 0.7rem;
+    padding: 0.45rem 0.55rem;
+    border: 1px solid rgba(var(--bs-primary-rgb), 0.32);
+    border-radius: 0.45rem;
+    background: rgba(var(--bs-primary-rgb), 0.12);
+    color: var(--bs-primary-text-emphasis);
+    font-size: 0.72rem;
+
+    span:nth-child(2) {
+        overflow: hidden;
+        color: var(--bs-secondary-color);
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    button {
+        display: grid;
+        width: 1.4rem;
+        height: 1.4rem;
+        place-items: center;
+        border: 0;
+        border-radius: 50%;
+        background: transparent;
+        color: inherit;
+
+        &:hover,
+        &:focus-visible {
+            background: rgba(var(--bs-primary-rgb), 0.2);
+            outline: none;
+        }
+    }
 }
 
 .upload-status {
