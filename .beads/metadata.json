@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "mytabs",
+  "project_id": "942673fb-f00e-41c5-816b-c54a79bfad72"
+}
