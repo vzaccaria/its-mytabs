@@ -145,7 +145,7 @@ export default defineComponent({
             </main>
         </wa-split-panel>
 
-        <main v-else class="dashboard-content" :class="{ 'player-layout': $route.name === 'tab' }">
+        <main v-else-if="ready" class="dashboard-content" :class="{ 'player-layout': $route.name === 'tab' }">
             <router-view v-slot="{ Component }">
                 <component :is="Component" />
             </router-view>

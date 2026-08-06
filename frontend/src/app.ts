@@ -59,7 +59,7 @@ export async function checkFetch(res: Response): Promise<void> {
     }
 }
 
-type ToastVariant = "success" | "danger";
+type ToastVariant = "success" | "warning" | "danger";
 
 function showToast(message: string, variant: ToastVariant): void {
     const toast = document.querySelector<WaToast>("#app-toast");
@@ -71,12 +71,16 @@ function showToast(message: string, variant: ToastVariant): void {
     void toast.create(message, {
         variant,
         duration: 6000,
-        icon: variant === "success" ? "circle-check" : "circle-exclamation",
+        icon: variant === "success" ? "circle-check" : variant === "warning" ? "triangle-exclamation" : "circle-exclamation",
     });
 }
 
 export function successMessage(msg: string): void {
     showToast(msg, "success");
+}
+
+export function warningMessage(msg: string): void {
+    showToast(msg, "warning");
 }
 
 export function generalError(e: unknown): void {

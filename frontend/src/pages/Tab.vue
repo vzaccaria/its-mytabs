@@ -1,9 +1,6 @@
 <script>
-import { ActionBuffer, baseURL, checkFetch, connectSocketIO, convertAlphaTexSyncPoint, generalError, getInstrumentName, getSetting, releaseWakeLock, requestWakeLock } from "../app.js";
+import { ActionBuffer, baseURL, checkFetch, connectSocketIO, convertAlphaTexSyncPoint, generalError, getInstrumentName, getSetting, releaseWakeLock, requestWakeLock, warningMessage } from "../app.js";
 import { defineComponent } from "vue";
-import { BDropdown, BDropdownDivider, BDropdownItem } from "bootstrap-vue-next";
-import { notify } from "@kyvg/vue3-notification";
-import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
 import { isLoggedIn } from "../auth-client.js";
 import { getKeySignature } from "../util.ts";
 
@@ -31,7 +28,6 @@ export default defineComponent({
 
     youtubePlayer: null,
 
-    components: { FontAwesomeIcon, BDropdownDivider, BDropdownItem, BDropdown },
     emits: ["setFixedHeader"],
     data() {
         return {
@@ -41,8 +37,6 @@ export default defineComponent({
             youtube: {},
             tabID: -1,
             tracks: [],
-            showTrackList: false,
-            showAudioList: false,
             tab: {},
             playing: false,
             enableCountIn: false,
@@ -112,6 +106,19 @@ export default defineComponent({
             } else {
                 return undefined;
             }
+        },
+
+        currentAudioLabel() {
+            if (this.currentAudio === "synth") return "Synth";
+            if (this.currentAudio === "backingTrack") return "Embedded Backing Track";
+            if (this.currentAudio === "none") return "No Audio";
+            if (this.currentAudio.startsWith("youtube-")) {
+                return `YouTube: ${this.currentAudio.substring(8)}`;
+            }
+            if (this.currentAudio.startsWith("audio-")) {
+                return this.currentAudio.substring(6);
+            }
+            return "Audio";
         },
     },
 
@@ -304,11 +311,7 @@ export default defineComponent({
             } else {
                 // Unknown audio source, fallback to synth
                 await this.initSynth();
-                notify({
-                    type: "error",
-                    title: "Error",
-                    text: "Unknown audio source, fallback to synth.",
-                });
+                generalError(new Error("Unknown audio source, fallback to synth."));
                 return;
             }
 
@@ -346,38 +349,8 @@ export default defineComponent({
             await this.load(trackID);
 
             window.addEventListener("keydown", this.keyEvents);
-
-            // Close open lists when clicking outside
-            this._onDocumentClick = (e) => {
-                try {
-                    // Track list
-                    if (this.showTrackList) {
-                        const sel = this.$refs.trackSelector;
-                        const list = this.$refs.trackList;
-                        if (!sel.contains(e.target) && !list.contains(e.target)) {
-                            this.showTrackList = false;
-                        }
-                    }
-
-                    // Audio list
-                    if (this.showAudioList) {
-                        const sel = this.$refs.audioSelector;
-                        const list = this.$refs.audioList;
-                        if (!sel.contains(e.target) && !list.contains(e.target)) {
-                            this.showAudioList = false;
-                        }
-                    }
-                } catch (err) {
-                    console.error(err);
-                }
-            };
-            window.addEventListener("click", this._onDocumentClick);
         } catch (e) {
-            notify({
-                type: "error",
-                title: "Error",
-                text: e.message,
-            });
+            generalError(e);
         }
 
         await this.initSocketIO();
@@ -388,11 +361,6 @@ export default defineComponent({
         console.log("Before unmount");
         this.destroyContainer();
         window.removeEventListener("keydown", this.keyEvents);
-
-        if (this._onDocumentClick) {
-            window.removeEventListener("click", this._onDocumentClick);
-            this._onDocumentClick = undefined;
-        }
 
         this.socket.disconnect();
     },
@@ -1020,11 +988,7 @@ export default defineComponent({
 
             // Probably provided an audio file not in the list, switch to synth
             if (!found) {
-                notify({
-                    type: "error",
-                    title: "Error",
-                    text: "Audio file not found, fallback to synth.",
-                });
+                generalError(new Error("Audio file not found, fallback to synth."));
                 this.currentAudio = "synth";
                 return;
             }
@@ -1073,11 +1037,7 @@ export default defineComponent({
 
             // Probably provided a video ID not in the list, switch to synth
             if (!found) {
-                notify({
-                    type: "error",
-                    title: "Error",
-                    text: "YouTube video not found, fallback to synth.",
-                });
+                generalError(new Error("YouTube video not found, fallback to synth."));
                 this.currentAudio = "synth";
                 return;
             }
@@ -1093,11 +1053,7 @@ export default defineComponent({
 
         async initYoutubePlayer() {
             const ytWarning = setTimeout(() => {
-                notify({
-                    type: "warning",
-                    title: "Warning",
-                    text: "If YouTube is taking too long to load, please refresh the page.",
-                });
+                warningMessage("If YouTube is taking too long to load, please refresh the page.");
             }, 5000);
 
             this.$refs.youtube.innerHTML = "";
@@ -1247,11 +1203,7 @@ export default defineComponent({
 
         async audioBackingTrack() {
             if (!this.hasBackingTrack()) {
-                notify({
-                    type: "error",
-                    title: "Error",
-                    text: "No backing track found in this tab.",
-                });
+                generalError(new Error("No backing track found in this tab."));
                 return;
             }
             this.currentAudio = "backingTrack";
@@ -1293,19 +1245,19 @@ export default defineComponent({
             this.closeAllList();
         },
 
-        showList(type) {
-            if (type === "track") {
-                this.showTrackList = !this.showTrackList;
-                this.showAudioList = false;
-            } else if (type === "audio") {
-                this.showAudioList = !this.showAudioList;
-                this.showTrackList = false;
-            }
+        closeAllList() {
+            if (this.$refs.trackDropdown) this.$refs.trackDropdown.open = false;
+            if (this.$refs.audioDropdown) this.$refs.audioDropdown.open = false;
         },
 
-        closeAllList() {
-            this.showTrackList = false;
-            this.showAudioList = false;
+        selectNoAudio() {
+            this.currentAudio = "none";
+            this.closeAllList();
+        },
+
+        editAudio() {
+            this.closeAllList();
+            this.$router.push(`/tab/${this.tabID}/edit/audio`);
         },
 
         toggleSolo(trackID) {
@@ -1459,130 +1411,188 @@ export default defineComponent({
 </script>
 
 <template>
-    <div class="main" :class='{ "light": this.setting.scoreColor === "light" }'>
+    <div class="main" :class='{ "light": setting.scoreColor === "light" }'>
         <h1>{{ tab.title }}</h1>
         <h2>{{ tab.artist }}</h2>
-        <div class="key-signature badge bg-secondary" v-if="keySignature && setting.showKeySignature">
+        <wa-badge class="key-signature" appearance="outlined" variant="neutral" v-if="keySignature && setting.showKeySignature">
             {{ keySignature }}
-        </div>
+        </wa-badge>
         <div ref="bassTabContainer" v-pre></div>
 
         <!-- Just add a margin, don't let youtube player overlay the tab -->
         <div :class='{ "yt-margin": currentAudio.startsWith(`youtube-`) }'></div>
 
-        <div class="toolbar" :class='{ "auto-hide": setting.toolbarAutoHide }'>
-            <div class="scroll">
-                <div class="track-selector selector" ref="trackSelector">
-                    <div class="button" @click='showList("track")'>
+        <div class="toolbar" :class='{ "auto-hide": setting.toolbarAutoHide }' role="toolbar" aria-label="Tab playback controls">
+            <div class="toolbar-scroll">
+                <wa-dropdown ref="trackDropdown" class="track-dropdown" placement="top-start" :distance="8">
+                    <wa-button slot="trigger" appearance="outlined" variant="neutral" size="s" with-caret>
+                        <wa-icon slot="start" name="music" aria-hidden="true"></wa-icon>
                         <span v-if="tracks.length > 0">{{ tracks[selectedTrack].name }}</span>
-                        <span v-else>Loading...</span>
+                        <span v-else>Loading tracks...</span>
+                    </wa-button>
+
+                    <div class="dropdown-heading">Tracks</div>
+                    <div class="track-menu">
+                        <div class="track-row" v-for="track in tracks" :key="track.id" :class="{ active: selectedTrack === track.id }">
+                            <wa-dropdown-item
+                                class="track-choice"
+                                :value="String(track.id)"
+                                @click="changeTrack(track.id)"
+                            >
+                                <wa-icon v-if="selectedTrack === track.id" slot="icon" name="check" aria-hidden="true"></wa-icon>
+                                {{ track.name }}
+                            </wa-dropdown-item>
+                            <div class="track-mix" @click.stop>
+                                <wa-button
+                                    size="xs"
+                                    variant="neutral"
+                                    :appearance="soloTrackID === track.id ? 'filled' : 'outlined'"
+                                    :aria-pressed="soloTrackID === track.id"
+                                    @click.stop="toggleSolo(track.id)"
+                                >
+                                    Solo
+                                </wa-button>
+                                <wa-button
+                                    size="xs"
+                                    variant="neutral"
+                                    :appearance="muteTrackList[track.id] ? 'filled' : 'outlined'"
+                                    :aria-pressed="Boolean(muteTrackList[track.id])"
+                                    @click.stop="toggleMute(track.id)"
+                                >
+                                    Mute
+                                </wa-button>
+                                <wa-number-input
+                                    class="track-volume"
+                                    size="s"
+                                    label="Volume (%)"
+                                    min="0"
+                                    max="1000"
+                                    step="1"
+                                    value="100"
+                                    @change.stop="toggleVolume(track.id, $event.target.value)"
+                                ></wa-number-input>
+                            </div>
+                        </div>
                     </div>
-                </div>
+                </wa-dropdown>
 
-                <div class="audio-selector selector" ref="audioSelector">
-                    <div class="button" @click='showList("audio")'>
-                        Audio
-                    </div>
-                </div>
+                <wa-dropdown ref="audioDropdown" class="audio-dropdown" placement="top-start" :distance="8">
+                    <wa-button slot="trigger" appearance="outlined" variant="neutral" size="s" with-caret>
+                        <wa-icon slot="start" name="volume-high" aria-hidden="true"></wa-icon>
+                        {{ currentAudioLabel }}
+                    </wa-button>
 
-                <button class="btn btn-warning" @click="playFromHighlightedRange()" v-if="playbackRange">
-                    <font-awesome-icon :icon='["fas", "play"]' />
-                    Restart
-                </button>
+                    <wa-dropdown-item value="synth" @click="audioSynth">
+                        <wa-icon v-if='currentAudio === "synth"' slot="icon" name="check" aria-hidden="true"></wa-icon>
+                        Synth
+                    </wa-dropdown-item>
+                    <wa-dropdown-item
+                        v-if="enableBackingTrack"
+                        value="backingTrack"
+                        @click="audioBackingTrack"
+                    >
+                        <wa-icon v-if='currentAudio === "backingTrack"' slot="icon" name="check" aria-hidden="true"></wa-icon>
+                        Embedded Backing Track
+                    </wa-dropdown-item>
+                    <wa-dropdown-item
+                        v-for="youtube in youtubeList"
+                        :key="youtube.videoID"
+                        :value='`youtube-${youtube.videoID}`'
+                        @click="audioYoutube(youtube.videoID)"
+                    >
+                        <wa-icon v-if='currentAudio === "youtube-" + youtube.videoID' slot="icon" name="check" aria-hidden="true"></wa-icon>
+                        YouTube: {{ youtube.videoID }}
+                    </wa-dropdown-item>
+                    <wa-dropdown-item
+                        v-for="audioSource in audioList"
+                        :key="audioSource.filename"
+                        :value='`audio-${audioSource.filename}`'
+                        @click="audioFile(audioSource.filename)"
+                    >
+                        <wa-icon v-if='currentAudio === "audio-" + audioSource.filename' slot="icon" name="check" aria-hidden="true"></wa-icon>
+                        {{ audioSource.filename }}
+                    </wa-dropdown-item>
+                    <wa-dropdown-item value="none" @click="selectNoAudio">
+                        <wa-icon v-if='currentAudio === "none"' slot="icon" name="check" aria-hidden="true"></wa-icon>
+                        No Audio (Mute)
+                    </wa-dropdown-item>
+                    <template v-if="isLoggedIn">
+                        <wa-divider></wa-divider>
+                        <wa-dropdown-item value="manage-audio" @click="editAudio">
+                            <wa-icon slot="icon" name="plus" aria-hidden="true"></wa-icon>
+                            Add YouTube or audio file...
+                        </wa-dropdown-item>
+                    </template>
+                </wa-dropdown>
 
-                <button class="btn btn-primary" @click="playPause" :class="{ active: playing }">
-                    <span v-if="!playing">
-                        <font-awesome-icon :icon='["fas", "play"]' />
-                        Play
-                    </span>
-                    <span v-else>
-                        <font-awesome-icon :icon='["fas", "pause"]' />
-                        Pause
-                    </span>
-                </button>
-                <button class="btn btn-secondary" @click="loop()" :class="{ active: isLooping }">
-                    <font-awesome-icon :icon='["fas", "check"]' v-if="isLooping" />
-                    Loop
-                </button>
-                <button class="btn btn-secondary" @click="countIn()" :class='{ active: enableCountIn, disabled: currentAudio !== "synth" }'>
-                    <font-awesome-icon :icon='["fas", "check"]' v-if="enableCountIn" />
-                    Count in
-                </button>
-                <button class="btn btn-secondary" @click="metronome()" :class='{ active: enableMetronome, disabled: currentAudio !== "synth" }'>
-                    <font-awesome-icon :icon='["fas", "check"]' v-if="enableMetronome" />
-                    Metronome
-                </button>
+                <wa-button-group class="playback-actions" label="Playback">
+                    <wa-button appearance="filled" variant="warning" size="s" @click="playFromHighlightedRange()" v-if="playbackRange">
+                        <wa-icon slot="start" name="rotate-left" aria-hidden="true"></wa-icon>
+                        Restart
+                    </wa-button>
+                    <wa-button :appearance="playing ? 'filled' : 'outlined'" variant="brand" size="s" :aria-pressed="playing" @click="playPause">
+                        <wa-icon slot="start" :name='playing ? "pause" : "play"' aria-hidden="true"></wa-icon>
+                        {{ playing ? "Pause" : "Play" }}
+                    </wa-button>
+                    <wa-button :appearance="isLooping ? 'filled' : 'outlined'" variant="neutral" size="s" :aria-pressed="isLooping" @click="loop()">
+                        <wa-icon slot="start" name="repeat" aria-hidden="true"></wa-icon>
+                        Loop
+                    </wa-button>
+                    <wa-button
+                        :appearance="enableCountIn ? 'filled' : 'outlined'"
+                        variant="neutral"
+                        size="s"
+                        :aria-pressed="enableCountIn"
+                        :disabled='currentAudio !== "synth"'
+                        @click="countIn()"
+                    >
+                        <wa-icon slot="start" name="hourglass-start" aria-hidden="true"></wa-icon>
+                        Count in
+                    </wa-button>
+                    <wa-button
+                        :appearance="enableMetronome ? 'filled' : 'outlined'"
+                        variant="neutral"
+                        size="s"
+                        :aria-pressed="enableMetronome"
+                        :disabled='currentAudio !== "synth"'
+                        @click="metronome()"
+                    >
+                        <wa-icon slot="start" name="stopwatch" aria-hidden="true"></wa-icon>
+                        Metronome
+                    </wa-button>
+                </wa-button-group>
 
-                <div class="select-percentage">
-                    Speed: <input type="number" class="form-control" min="0" max="1000" step="1" v-model="speed" /> (%)
-                </div>
+                <wa-number-input
+                    class="speed-control"
+                    size="s"
+                    label="Speed (%)"
+                    min="0"
+                    max="1000"
+                    step="1"
+                    v-model.number="speed"
+                ></wa-number-input>
 
-                <div class="btn-edit" v-if="isLoggedIn">
-                    <button class="btn btn-secondary" @click="edit()">
-                        Edit
-                    </button>
-                </div>
+                <div class="toolbar-spacer"></div>
+                <wa-button v-if="isLoggedIn" appearance="outlined" variant="neutral" size="s" @click="edit()">
+                    <wa-icon slot="start" name="pen" aria-hidden="true"></wa-icon>
+                    Edit
+                </wa-button>
             </div>
 
-            <div class="track-list list" v-if="showTrackList" ref="trackList">
-                <div class="p-2 text-end list-header">
-                    <font-awesome-icon :icon='["fas", "xmark"]' class="me-2 close" @click="showTrackList = false" />
-                </div>
-
-                <div class="track item" v-for="track in tracks" :key="track.id" :class="{ active: selectedTrack === track.id }">
-                    <div class="name" @click="changeTrack(track.id)">{{ track.name }}</div>
-                    <div class="list-button solo" @click="toggleSolo(track.id)" :class="{ active: soloTrackID === track.id }">Solo</div>
-                    <div class="list-button mute" @click="toggleMute(track.id)" :class="{ active: muteTrackList[track.id] }">Mute</div>
-                    <div class="list-button select-percentage">
-                        Volume: <input type="number" min="0" max="1000" step="1" value="100" @change="toggleVolume(track.id, $event.target.value)" /> (%)
-                    </div>
-                </div>
-            </div>
-
-            <div class="audio-list list" v-if="showAudioList" ref="audioList">
-                <div class="p-2 text-end list-header">
-                    <font-awesome-icon :icon='["fas", "xmark"]' class="me-2 close" @click="showAudioList = false" />
-                </div>
-
-                <div class="audio item" @click="audioSynth" :class='{ active: currentAudio === "synth" }'>
-                    <div class="name">Synth</div>
-                </div>
-
-                <div class="audio item" @click="audioBackingTrack" :class='{ active: currentAudio === "backingTrack" }' v-if="enableBackingTrack">
-                    <div class="name">Embedded Backing Track</div>
-                </div>
-
-                <div class="audio item" @click="audioYoutube(youtube.videoID)" v-for="youtube in youtubeList" :key="youtube.id" :class='{ active: currentAudio === "youtube-" + youtube.videoID }'>
-                    <div class="name">Youtube: {{ youtube.videoID }}</div>
-                </div>
-
-                <div class="audio item" @click="audioFile(audio.filename)" v-for="audio in audioList" :key="audio.filename" :class='{ active: currentAudio === "audio-" + audio.filename }'>
-                    <div class="name">{{ audio.filename }}</div>
-                </div>
-
-                <!-- No Audio -->
-                <div
-                    class="audio item"
-                    @click='currentAudio = "none";
-                    closeAllList()'
-                    :class='{ active: currentAudio === "none" }'
-                >
-                    <div class="name">No Audio (Mute)</div>
-                </div>
-
-                <div class="ms-4 me-4 mt-3 mb-3" v-if="isLoggedIn">
-                    <router-link :to="`/tab/${tab.id}/edit/audio`">Add Youtube or Audio File...</router-link>
-                </div>
-            </div>
-
-            <!-- USE v-show, because youtube player is not vue  -->
+            <!-- USE v-show, because youtube player is not Vue -->
             <div v-show='currentAudio.startsWith("youtube-") || currentAudio.startsWith("audio-")' class="player-container">
-                <!-- Simple sync edit -->
-                <div class="sync-offset ps-3 pe-3 p-2" v-if='syncMethod === "simple" && isLoggedIn'>
-                    Sync Offset: <input type="number" class="form-control" min="-100000" max="100000" step="0.1" v-model="simpleSyncSecond" /> s
-                </div>
+                <wa-number-input
+                    class="sync-offset"
+                    v-if='syncMethod === "simple" && isLoggedIn'
+                    size="s"
+                    label="Sync offset (s)"
+                    min="-100000"
+                    max="100000"
+                    step="0.1"
+                    v-model.number="simpleSyncSecond"
+                ></wa-number-input>
 
-                <!-- Youtube Player -->
+                <!-- YouTube Player -->
                 <div v-show='currentAudio.startsWith("youtube-")'>
                     <div ref="youtube" class="player"></div>
                 </div>
@@ -1595,17 +1605,13 @@ export default defineComponent({
 </template>
 
 <style scoped lang="scss">
-@import "../styles/vars.scss";
-
-$toolbar-height: 60px;
+$toolbar-height: 68px;
 $youtube-height: 200px;
-
-// Light Score
 
 .main {
     width: 95%;
-    color: #d6d6d6;
-    margin: 0 auto $toolbar-height auto;
+    color: var(--wa-color-text-normal);
+    margin: 0 auto $toolbar-height;
 
     &.light {
         background-color: #f1f1f1;
@@ -1624,93 +1630,122 @@ $youtube-height: 200px;
 }
 
 .toolbar {
-    backdrop-filter: blur(10px);
-    border-bottom: 1px solid #3c3b40;
     position: fixed;
-    bottom: 0;
-    left: 0;
-    width: 100%;
+    inset: auto 0 0;
     z-index: 1000;
-
-    .light & {
-        background-color: rgba(33, 37, 41, 0.8);
-    }
+    width: 100%;
+    border-block-start: 1px solid var(--wa-color-neutral-border-quiet);
+    background: color-mix(in srgb, var(--wa-color-surface-raised) 92%, transparent);
+    box-shadow: 0 -0.35rem 1.2rem rgb(0 0 0 / 18%);
+    backdrop-filter: blur(14px);
 
     &.auto-hide {
         transition: transform 0.3s;
         transform: translateY(calc(100% - 5px));
 
-        &:hover {
+        &:hover,
+        &:focus-within {
             transform: translateY(0);
-        }
-    }
-
-    // Allow horizontal scroll
-    .scroll {
-        padding: 8px 15px;
-        display: flex;
-        align-items: center;
-        flex-grow: 4;
-        column-gap: 10px;
-
-        .btn-edit {
-            flex-grow: 1;
-            text-align: right;
-        }
-
-        .button,
-        .btn {
-            height: 44px;
-            white-space: nowrap;
-        }
-
-        .btn-secondary {
-            &.active {
-                //background-color: lighten($primary, 10%);
-            }
-        }
-
-        .close {
-            cursor: pointer;
-            &:hover {
-                color: white;
-            }
-        }
-    }
-
-    .player-container {
-        position: absolute;
-        bottom: 100%;
-        right: 0;
-        display: flex;
-
-        // align bottom
-        align-items: flex-end;
-
-        white-space: nowrap;
-
-        .player {
-            height: 180px;
-        }
-
-        .sync-offset {
-            color: white;
-            display: flex;
-            align-items: center;
-            background-color: $dark1;
-
-            input {
-                margin: 0 5px;
-                background-color: #32393e;
-                border: 1px solid #555b60;
-                color: white;
-            }
         }
     }
 }
 
-.youtube {
-    margin-top: 20px;
+.toolbar-scroll {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--wa-space-xs);
+    min-width: 0;
+    padding: var(--wa-space-xs) var(--wa-space-m);
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+}
+
+.toolbar-spacer {
+    flex: 1 0 var(--wa-space-l);
+}
+
+.playback-actions {
+    flex: 0 0 auto;
+}
+
+.speed-control {
+    flex: 0 0 7.5rem;
+}
+
+.track-dropdown::part(menu) {
+    width: min(44rem, calc(100vw - 2rem));
+    max-height: calc(100vh - 7rem);
+    padding: 0;
+    overflow: auto;
+}
+
+.audio-dropdown::part(menu) {
+    min-width: min(22rem, calc(100vw - 2rem));
+    max-height: calc(100vh - 7rem);
+    overflow: auto;
+}
+
+.dropdown-heading {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: var(--wa-space-s) var(--wa-space-m);
+    border-block-end: 1px solid var(--wa-color-neutral-border-quiet);
+    background: var(--wa-color-surface-raised);
+    color: var(--wa-color-text-quiet);
+    font-size: var(--wa-font-size-xs);
+    font-weight: var(--wa-font-weight-bold);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.track-row {
+    display: grid;
+    grid-template-columns: minmax(12rem, 1fr) auto;
+    align-items: center;
+    gap: var(--wa-space-s);
+    padding: var(--wa-space-xs);
+    border-block-end: 1px solid var(--wa-color-neutral-border-quiet);
+
+    &.active {
+        background: var(--wa-color-brand-fill-quiet);
+    }
+}
+
+.track-choice {
+    min-width: 0;
+}
+
+.track-mix {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--wa-space-xs);
+}
+
+.track-volume {
+    width: 8rem;
+}
+
+.player-container {
+    position: absolute;
+    right: 0;
+    bottom: 100%;
+    display: flex;
+    align-items: flex-end;
+    gap: var(--wa-space-xs);
+    white-space: nowrap;
+
+    .player {
+        height: 180px;
+    }
+}
+
+.sync-offset {
+    width: 9rem;
+    padding: var(--wa-space-xs);
+    border: 1px solid var(--wa-color-neutral-border-quiet);
+    border-radius: var(--wa-border-radius-m);
+    background: var(--wa-color-surface-raised);
 }
 
 h1 {
@@ -1722,148 +1757,47 @@ h1 {
 }
 
 h2 {
-    text-align: center;
     margin-bottom: 0;
-}
-
-$color: #32393e;
-$padding: 20px;
-
-.selector {
-    .button {
-        cursor: pointer;
-        padding: 10px 15px;
-        border-radius: 3px;
-        background-color: $color;
-        user-select: none;
-        transition: background-color 0.2s;
-        white-space: nowrap;
-
-        &:hover {
-            background-color: lighten($color, 10%);
-        }
-    }
-}
-
-.list {
-    position: absolute;
-    background-color: $color;
-    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
-    backdrop-filter: blur(10px);
-    border-radius: 3px;
-    bottom: $toolbar-height;
-    left: 15px;
-    min-width: 400px;
-    overflow: scroll;
-    max-height: calc(100vh - 90px);
-
-    // TODO: No matter how big it is, the tab cursor (z-index: 1000) is always on top of it for unknown reason.
-    z-index: 1;
-
-    .list-header {
-        position: sticky;
-        top: 0;
-        background-color: $color;
-        border-bottom: 1px solid darken($color, 5%);
-    }
-
-    .item {
-        cursor: pointer;
-        display: flex;
-        align-items: center;
-        border-bottom: 1px solid darken($color, 5%);
-
-        &.active {
-            background-color: lighten($color, 8%);
-        }
-
-        .name {
-            flex-grow: 1;
-            font-weight: bold;
-            padding: $padding;
-            height: 100%;
-            border-right: 1px solid darken($color, 5%);
-
-            &:hover {
-                background-color: lighten($color, 2%);
-            }
-        }
-    }
-}
-
-.track-list {
-    .track {
-        .list-button {
-            background-color: lighten($color, 10%);
-            border-right: 1px solid darken($color, 5%);
-            padding: $padding;
-            height: 100%;
-
-            &:hover {
-                background-color: lighten($primary, 5%);
-            }
-
-            &.active {
-                background-color: lighten($primary, 8%);
-            }
-        }
-    }
-}
-
-.audio-selector {
-    position: relative;
-}
-
-.track-selector {
-    position: relative;
-}
-
-.select-percentage {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-
-    input {
-        min-width: 90px;
-        border: 0;
-    }
-}
-
-.mobile {
-    h1 {
-        font-size: 20px;
-    }
-
-    h2 {
-        font-size: 16px;
-    }
-
-    .list {
-        width: 100%;
-        left: 0;
-    }
-
-    .toolbar {
-        .scroll {
-            overflow-x: scroll;
-        }
-
-        .player-container {
-            .sync-offset {
-                display: none;
-            }
-        }
-    }
-
-    .speed {
-        input {
-            width: 100px;
-        }
-    }
+    text-align: center;
 }
 
 .key-signature {
     position: absolute;
-    margin-left: 30px;
+    margin-inline-start: 30px;
+}
+
+@media (max-width: 760px) {
+    .main {
+        h1 {
+            font-size: 20px;
+            line-height: 1.2;
+        }
+
+        h2 {
+            font-size: 16px;
+        }
+    }
+
+    .toolbar-scroll {
+        padding-inline: var(--wa-space-xs);
+    }
+
+    .track-dropdown::part(menu) {
+        width: calc(100vw - 1rem);
+    }
+
+    .track-row {
+        grid-template-columns: 1fr;
+    }
+
+    .track-mix {
+        justify-content: flex-end;
+    }
+
+    .player-container {
+        .sync-offset {
+            display: none;
+        }
+    }
 }
 </style>

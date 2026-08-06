@@ -4,6 +4,7 @@ import "@awesome.me/webawesome/dist/styles/webawesome.css";
 // Vite can tree-shake Web Awesome instead of shipping the full component catalog.
 import "@awesome.me/webawesome/dist/components/badge/badge.js";
 import "@awesome.me/webawesome/dist/components/button/button.js";
+import "@awesome.me/webawesome/dist/components/button-group/button-group.js";
 import "@awesome.me/webawesome/dist/components/callout/callout.js";
 import "@awesome.me/webawesome/dist/components/card/card.js";
 import "@awesome.me/webawesome/dist/components/checkbox/checkbox.js";
