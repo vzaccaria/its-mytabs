@@ -151,7 +151,7 @@ export default defineComponent({
                         <wa-option value="1">100%</wa-option>
                         <wa-option value="1.1">110%</wa-option>
                         <wa-option value="1.2">120%</wa-option>
-                        <wa-option value="1.3">130%</wa-option>
+                        <wa-option value="1.3">130% (default)</wa-option>
                         <wa-option value="1.4">140%</wa-option>
                         <wa-option value="1.5">150%</wa-option>
                         <wa-option value="2">200%</wa-option>
