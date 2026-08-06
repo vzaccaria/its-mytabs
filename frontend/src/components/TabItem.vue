@@ -1,7 +1,6 @@
 <script>
 import { defineComponent } from "vue";
-import { notify } from "@kyvg/vue3-notification";
-import { baseURL } from "../app.js";
+import { baseURL, checkFetch, generalError } from "../app.js";
 
 export default defineComponent({
     props: {
@@ -17,17 +16,26 @@ export default defineComponent({
 
     emits: ["delete", "favToggled"],
 
-    methods: {
-        handleEdit() {
-            this.$router.push(`/tab/${this.tab.id}/edit/info`);
-        },
+    data() {
+        return {
+            isSavingFavorite: false,
+        };
+    },
 
-        handleDelete() {
-            this.$emit("delete", this.tab.id, this.tab.title, this.tab.artist);
+    methods: {
+        handleAction(event) {
+            const action = event.detail.item.value;
+            if (action === "edit") {
+                this.$router.push(`/tab/${this.tab.id}/edit/info`);
+            } else if (action === "delete") {
+                this.$emit("delete", this.tab);
+            }
         },
 
         async toggleFav() {
+            if (this.isSavingFavorite) return;
             const newFavStatus = !this.tab.fav;
+            this.isSavingFavorite = true;
 
             try {
                 const res = await fetch(baseURL + `/api/tab/${this.tab.id}/fav`, {
@@ -40,19 +48,13 @@ export default defineComponent({
                         fav: newFavStatus,
                     }),
                 });
-
-                if (res.status === 200) {
-                    this.tab.fav = newFavStatus;
-                    this.$emit("favToggled");
-                } else {
-                    const data = await res.json();
-                    throw new Error(data.message || "Failed to update favorite status");
-                }
+                await checkFetch(res);
+                this.tab.fav = newFavStatus;
+                this.$emit("favToggled");
             } catch (error) {
-                notify({
-                    text: error.message,
-                    type: "error",
-                });
+                generalError(error);
+            } finally {
+                this.isSavingFavorite = false;
             }
         },
     },
@@ -60,80 +62,96 @@ export default defineComponent({
 </script>
 
 <template>
-    <div class="tab-item p-3 rounded">
-        <button
-            class="fav-btn"
+    <wa-card class="tab-item">
+        <wa-button
+            class="favorite-button"
+            appearance="plain"
+            variant="warning"
+            size="s"
+            :loading="isSavingFavorite"
+            :disabled="isSavingFavorite"
+            :aria-label="tab.fav ? `Remove ${tab.title} from favorites` : `Add ${tab.title} to favorites`"
+            :aria-pressed="tab.fav"
             @click="toggleFav"
-            :class='{ "fav-active": tab.fav }'
         >
-            <font-awesome-icon
-                :icon='tab.fav ? "star" : ["far", "star"]'
-            />
-        </button>
+            <wa-icon name="star" :variant="tab.fav ? 'solid' : 'regular'"></wa-icon>
+        </wa-button>
 
         <router-link class="info" :to="`/tab/${tab.id}`">
-            <div class="title">{{ tab.title }}</div>
-            <div class="artist" v-if="showArtist">{{ tab.artist }}</div>
+            <span class="title">{{ tab.title }}</span>
+            <span v-if="showArtist" class="artist">{{ tab.artist || "Unknown Artist" }}</span>
         </router-link>
 
-        <button class="btn btn-secondary me-2" @click="handleEdit">
-            Edit
-        </button>
-
-        <button class="btn btn-danger" @click="handleDelete">
-            Delete
-        </button>
-    </div>
+        <wa-dropdown placement="bottom-end" @wa-select="handleAction">
+            <wa-button
+                slot="trigger"
+                appearance="plain"
+                size="s"
+                :aria-label="`Actions for ${tab.title}`"
+                title="Tab actions"
+            >
+                <wa-icon name="ellipsis-vertical"></wa-icon>
+            </wa-button>
+            <wa-dropdown-item value="edit">
+                <wa-icon slot="icon" name="pen"></wa-icon>
+                Edit
+            </wa-dropdown-item>
+            <wa-divider></wa-divider>
+            <wa-dropdown-item value="delete" variant="danger">
+                <wa-icon slot="icon" name="trash-can"></wa-icon>
+                Delete
+            </wa-dropdown-item>
+        </wa-dropdown>
+    </wa-card>
 </template>
 
-<style scoped lang="scss">
-@import "../styles/vars.scss";
-
+<style scoped>
 .tab-item {
+    display: block;
+}
+
+.tab-item::part(body) {
     display: flex;
-    transition: background-color 0.1s;
+    min-width: 0;
+    align-items: center;
+    gap: var(--wa-space-xs);
+    padding: var(--wa-space-s);
+}
 
-    &:hover {
-        background-color: rgba(0, 0, 0, 0.05);
-    }
+.favorite-button {
+    flex: 0 0 auto;
+}
 
-    .fav-btn {
-        background: none;
-        border: none;
-        font-size: 20px;
-        color: #9e9e9e;
-        cursor: pointer;
-        padding: 0;
-        margin-right: 12px;
-        align-self: center;
-        transition: color 0.2s;
+.info {
+    display: grid;
+    min-width: 0;
+    flex: 1;
+    gap: var(--wa-space-3xs);
+    color: inherit;
+    text-decoration: none;
+}
 
-        &:hover {
-            color: #ffa500;
-        }
+.info:focus-visible {
+    border-radius: var(--wa-border-radius-s);
+    outline: var(--wa-focus-ring);
+    outline-offset: var(--wa-focus-ring-offset);
+}
 
-        &.fav-active {
-            color: #ffa500;
-        }
-    }
+.title,
+.artist {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
 
-    .info {
-        flex-grow: 1;
-        display: flex;
-        flex-direction: column;
-        justify-content: center;
+.title {
+    color: var(--wa-color-text-normal);
+    font-size: var(--wa-font-size-l);
+    font-weight: var(--wa-font-weight-semibold);
+}
 
-        .title {
-            font-size: 20px;
-        }
-
-        .artist {
-            color: $color2-dark;
-        }
-    }
-
-    button {
-        align-self: center;
-    }
+.artist {
+    color: var(--wa-color-text-quiet);
+    font-size: var(--wa-font-size-s);
 }
 </style>

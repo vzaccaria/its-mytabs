@@ -1,12 +1,9 @@
 <script>
 import { defineComponent } from "vue";
 import { authClient } from "../auth-client.ts";
-import { notify } from "@kyvg/vue3-notification";
-import { baseURL } from "../app.js";
-import Logo from "../components/Logo.vue";
+import { baseURL, generalError, successMessage } from "../app.js";
 
 export default defineComponent({
-    components: { Logo },
     data() {
         return {
             processing: false,
@@ -20,92 +17,136 @@ export default defineComponent({
         const res = await fetch(baseURL + "/api/is-finish-setup");
         const isFinishSetup = await res.json();
         if (!isFinishSetup) {
-            this.$router.push("/register");
+            await this.$router.push("/register");
         }
     },
     methods: {
         async submit() {
+            if (this.processing) return;
             this.processing = true;
             this.error = "";
 
-            const { data, error } = await authClient.signIn.email({
-                email: this.email,
-                password: this.password,
-                rememberMe: this.rememberMe,
-            });
+            try {
+                const { error } = await authClient.signIn.email({
+                    email: this.email,
+                    password: this.password,
+                    rememberMe: this.rememberMe,
+                });
 
-            if (error) {
-                this.error = error.message;
-                notify({
-                    title: error.message,
-                    type: "error",
-                });
-            } else {
-                this.$router.push("/");
-                notify({
-                    title: "Logged in successfully",
-                });
+                if (error) {
+                    throw new Error(error.message || "Unable to log in");
+                }
+
+                await this.$router.push("/");
+                successMessage("Logged in successfully");
+            } catch (error) {
+                this.error = error instanceof Error ? error.message : "Unable to log in";
+                generalError(error);
+            } finally {
+                this.processing = false;
             }
-
-            this.processing = false;
         },
     },
 });
 </script>
 
 <template>
-    <div class="form-container" data-cy="setup-form">
-        <div class="form">
-            <form @submit.prevent="submit">
-                <div style="font-size: 28px; font-weight: bold" class="mb-5 mt-5">
-                    It's MyTabs
+    <main class="auth-page" data-cy="setup-form">
+        <wa-card class="auth-card">
+            <div slot="header" class="auth-heading">
+                <wa-icon name="guitar" aria-hidden="true"></wa-icon>
+                <div>
+                    <h1>It's MyTabs</h1>
+                    <p>Welcome back</p>
                 </div>
+            </div>
 
-                <div class="form-floating mt-3">
-                    <input id="floatingInput" v-model="email" type="email" class="form-control" :placeholder='$t("Username")' required>
-                    <label for="floatingInput">{{ $t("Email") }}</label>
-                </div>
+            <form class="auth-form" @submit.prevent="submit">
+                <wa-input
+                    type="email"
+                    :label="$t('Email')"
+                    :placeholder="$t('Username')"
+                    autocomplete="email"
+                    required
+                    autofocus
+                    :value="email"
+                    @input="email = $event.target.value"
+                ></wa-input>
 
-                <div class="form-floating mt-3">
-                    <input id="floatingPassword" v-model="password" type="password" class="form-control" :placeholder='$t("Password")' required>
-                    <label for="floatingPassword">{{ $t("Password") }}</label>
-                </div>
+                <wa-input
+                    type="password"
+                    :label="$t('Password')"
+                    :placeholder="$t('Password')"
+                    autocomplete="current-password"
+                    password-toggle
+                    required
+                    :value="password"
+                    @input="password = $event.target.value"
+                ></wa-input>
 
-                <!-- Remember me -->
-                <div class="mt-3">
-                    <div class="form-check form-check-inline">
-                        <input class="form-check-input" id="rememberMe" type="checkbox" v-model="rememberMe">
-                        <label class="form-check-label" for="rememberMe">
-                            {{ $t("Remember me") }}
-                        </label>
-                    </div>
-                </div>
+                <wa-checkbox :checked="rememberMe" @change="rememberMe = $event.target.checked">
+                    {{ $t("Remember me") }}
+                </wa-checkbox>
 
-                <button class="w-100 btn btn-primary mt-3" type="submit" :disabled="processing">
-                    {{ $t("Log in") }}
-                </button>
-
-                <div class="error text-danger mt-3" v-if="error">
+                <wa-callout v-if="error" variant="danger" appearance="outlined" size="s" aria-live="assertive">
+                    <wa-icon slot="icon" name="circle-exclamation"></wa-icon>
                     {{ error }}
-                </div>
+                </wa-callout>
+
+                <wa-button type="submit" variant="brand" appearance="filled" :loading="processing" :disabled="processing">
+                    {{ processing ? $t("Logging in…") : $t("Log in") }}
+                </wa-button>
             </form>
-        </div>
-    </div>
+        </wa-card>
+    </main>
 </template>
 
-<style scoped lang="scss">
-.form-container {
-    display: flex;
-    align-items: center;
-    padding-top: 40px;
-    padding-bottom: 40px;
+<style scoped>
+.auth-page {
+    display: grid;
+    min-height: calc(100vh - 8rem);
+    place-items: center;
+    padding: var(--wa-space-xl) var(--wa-space-m);
 }
 
-.form {
+.auth-card {
+    width: min(100%, 410px);
+}
+
+.auth-heading {
+    display: flex;
+    align-items: center;
+    gap: var(--wa-space-m);
+}
+
+.auth-heading > wa-icon {
+    padding: var(--wa-space-s);
+    border-radius: var(--wa-border-radius-l);
+    background: var(--wa-color-brand-fill-quiet);
+    color: var(--wa-color-brand-on-quiet);
+    font-size: var(--wa-font-size-xl);
+}
+
+.auth-heading h1,
+.auth-heading p {
+    margin: 0;
+}
+
+.auth-heading h1 {
+    font-size: var(--wa-font-size-xl);
+}
+
+.auth-heading p {
+    margin-block-start: var(--wa-space-3xs);
+    color: var(--wa-color-text-quiet);
+}
+
+.auth-form {
+    display: grid;
+    gap: var(--wa-space-m);
+}
+
+.auth-form > wa-button {
     width: 100%;
-    max-width: 330px;
-    padding: 15px;
-    margin: auto;
-    text-align: center;
 }
 </style>
