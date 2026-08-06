@@ -12,7 +12,7 @@ export default {
 <template>
     <router-link
         :class='{
-            "navbar-brand": true,
+            "brand-link": true,
             "inline": inline,
         }'
         to="/"
@@ -22,7 +22,7 @@ export default {
 </template>
 
 <style scoped lang="scss">
-.navbar-brand {
+.brand-link {
     $width: 100px;
     width: $width;
     height: $width;

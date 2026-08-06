@@ -178,6 +178,14 @@ Reddit post: https://www.reddit.com/r/selfhosted/comments/1nuisjc/i_built_a_self
 
 ## Development
 
+### Frontend architecture
+
+The frontend is a Vue 3 and Vite application whose component UI is built with Web Awesome Core. Custom elements are registered selectively in `frontend/src/webawesome.ts`; shared Web Awesome theme
+classes live in `frontend/index.html`, while application CSS is limited to layout, brand tokens, and component-specific states.
+
+AlphaTab remains the score renderer and playback engine in `frontend/src/pages/Tab.vue`. Its generated DOM, native audio element, and YouTube player are intentionally kept outside the Web Awesome
+component layer.
+
 - Install Deno from https://deno.land/
 - Install dependencies:
 

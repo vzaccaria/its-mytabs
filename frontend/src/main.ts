@@ -1,10 +1,6 @@
 import { createApp } from "vue";
 
 import App from "./App.vue";
-import { FontAwesomeIcon } from "./icon.ts";
-
-// @ts-ignore No idea
-import { createBootstrap } from "bootstrap-vue-next";
 
 // Dependencies
 import { router } from "./router.ts";
@@ -17,19 +13,7 @@ import "./styles/main.scss";
 const app = createApp(App);
 app.use(router);
 app.use(i18n);
-app.use(createBootstrap());
-app.component("FontAwesomeIcon", FontAwesomeIcon);
 app.mount("#app");
-
-function checkMobile() {
-    if (window.innerWidth <= 768) {
-        document.documentElement.classList.add("mobile");
-    } else {
-        document.documentElement.classList.remove("mobile");
-    }
-}
-window.addEventListener("resize", checkMobile);
-checkMobile();
 
 // HMR is not working properly with AlphaTab, so we do a full reload on update
 if (import.meta.hot) {

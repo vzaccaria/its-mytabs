@@ -13,9 +13,9 @@ const hideFooter = computed(() => route.meta?.hideFooter);
         <!-- Add :key to disable vue router re-use the same component -->
         <router-view :key="route.fullPath" />
 
-        <footer v-if="!hideFooter" class="my-5">
+        <footer v-if="!hideFooter">
             It's MyTabs
-            <span class="version me-3">{{ version }}</span>
+            <span class="version">{{ version }}</span>
             <a href="https://github.com/louislam/its-mytabs" target="_blank">GitHub</a>
         </footer>
 
@@ -28,6 +28,11 @@ footer {
     text-align: center;
     font-size: 0.9rem;
     color: var(--wa-color-text-quiet);
+    margin-block: var(--wa-space-3xl);
+
+    .version {
+        margin-inline-end: var(--wa-space-m);
+    }
 
     a {
         color: inherit;
