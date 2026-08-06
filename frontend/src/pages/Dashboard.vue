@@ -84,7 +84,7 @@ export default defineComponent({
             </div>
         </div>
 
-        <div class="dashboard-body">
+        <div class="dashboard-body" :class="{ 'player-layout': $route.name === 'tab' }">
             <LibrarySidebar v-if="ready && isLoggedIn" />
             <main class="dashboard-content">
                 <router-view v-slot="{ Component }">
@@ -117,6 +117,18 @@ $navHeight: 100px;
     display: flex;
     align-items: flex-start;
     min-width: 0;
+
+    &.player-layout {
+        overflow: hidden;
+        align-items: stretch;
+        height: calc(100vh - #{$navHeight + 20px});
+
+        .dashboard-content {
+            overflow-y: auto;
+            height: 100%;
+            scrollbar-width: thin;
+        }
+    }
 }
 
 .dashboard-content {

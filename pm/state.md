@@ -12,6 +12,6 @@ Parked: none.
 
 ## Handoff
 
-Written: 2026-08-05 18:41 CEST · Main
+Written: 2026-08-06 09:28 CEST · Main
 
-Done: closed `mytabs-mai`, `mytabs-cdm`, and `mytabs-8ag`; editing suppresses playback shortcuts, the sidebar is resizable, tabs can be deleted or imported by file drop, and one or many selected tabs move between folders/root through drag and drop. The old tab `Move to folder` command and dialog are removed. State: working; `deno task check`, all 22 backend tests, production build, API upload-folder coverage, and browser smoke for multi-select, group move, single move, root move, feedback, and selection cleanup pass. Next: run `bd ready` for new work. Gotchas: checkbox selection is sidebar-local; dragging a selected row carries the selection, while dragging an unselected row selects and moves only it; file and tab drops share targets but use distinct data-transfer types. Blockers: none.
+Done: closed `mytabs-0y3`; playback no longer jumps the browser window or makes the page taller at startup. Normal scrolling now uses AlphaTab `OffScreen`, legacy `Continuous` settings migrate at parse time, and the tab route confines score overflow to `.dashboard-content`; the player still brings genuinely off-screen bars into view. State: working; `deno task check` and production build pass; browser measurements held `window.scrollY=0`, document height at 1000px, and score viewport `scrollTop=0` for the first three seconds, then auto-scrolled a distant bar into view without moving the window. Next: run `bd ready` for new work. Gotchas: `Smooth Scroll` intentionally remains continuous; horizontal-tab mode still forces Smooth. Blockers: none.

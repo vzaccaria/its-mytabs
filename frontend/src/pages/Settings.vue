@@ -167,7 +167,7 @@ export default defineComponent({
                 <span v-if='setting.scoreStyle === "horizontal-tab"'> (Force Smooth Scroll for Horizontal Tab)</span>
             </label>
             <select id="scrollMode" class="form-select" v-model="setting.scrollMode" :disabled='setting.scoreStyle === "horizontal-tab"'>
-                <option :value="ScrollMode.Continuous">Scroll</option>
+                <option :value="ScrollMode.OffScreen">Scroll when needed</option>
                 <option :value="ScrollMode.Off">Off</option>
                 <option :value="ScrollMode.Smooth">Smooth Scroll</option>
             </select>

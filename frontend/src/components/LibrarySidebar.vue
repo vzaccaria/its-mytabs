@@ -618,11 +618,11 @@ onMounted(async () => {
 <style scoped lang="scss">
 .library-sidebar {
     position: sticky;
-    top: 1rem;
+    top: 0;
     display: flex;
     overflow: hidden;
     flex-direction: column;
-    height: calc(100vh - 2rem);
+    height: calc(100vh - 120px);
     padding: 1rem 0.85rem 1.25rem;
     border-right: 1px solid rgba(var(--bs-secondary-rgb), 0.16);
     background: linear-gradient(180deg, var(--bs-body-bg) 0%, var(--bs-tertiary-bg) 140%);

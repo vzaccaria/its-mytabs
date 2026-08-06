@@ -6,7 +6,7 @@ Self-hosted web application for importing, organizing, viewing, and playing guit
 
 ## Architecture
 
-- `frontend/` is a Vue 3 and Vite single-page application. AlphaTab renders and plays supported score formats.
+- `frontend/` is a Vue 3 and Vite single-page application. AlphaTab renders and plays supported score formats; on tab routes it scrolls the fixed-height `.dashboard-content` viewport rather than the browser window.
 - `backend/` is a Deno and Hono service providing authentication, tab, media, settings, and synchronization APIs.
 - `data/tabs/<id>/` is the tab content source of truth: each directory contains `tab.<format>`, metadata in `config.json`, and optional audio files.
 - `data/folders.json` stores the global folder hierarchy; each tab metadata object has a nullable `folderId`, with `null` representing the implicit root.

@@ -58,7 +58,7 @@ export default defineComponent({
             youtubeList: [],
             audioList: [],
             audio: {},
-            scrollMode: ScrollMode.Continuous,
+            scrollMode: ScrollMode.OffScreen,
             keySignature: "",
             playbackRange: null,
 
@@ -625,6 +625,7 @@ export default defineComponent({
                         // Avoid initial scroll jump in scroll mode, which make it unable to see the title
                         scrollMode: ScrollMode.Off,
                         scrollOffsetY: -50,
+                        scrollElement: this.$refs.bassTabContainer.closest(".dashboard-content"),
                         playerMode: alphaTab.PlayerMode.EnabledSynthesizer,
                     },
                     display: {
@@ -745,7 +746,7 @@ export default defineComponent({
             this.enableCountIn = false;
             this.isLooping = false;
             this.speed = 100;
-            this.scrollMode = ScrollMode.Continuous;
+            this.scrollMode = ScrollMode.OffScreen;
             this.soloTrackID = -1;
             this.youtube = {};
             this.simpleSyncSecond = -1;

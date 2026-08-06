@@ -8,7 +8,7 @@ export const SettingSchema = z.object({
     cursor: z.enum(["animated", "instant", "bar", "invisible"]).default(
         "animated",
     ),
-    scrollMode: z.enum(ScrollMode).default(ScrollMode.Continuous),
+    scrollMode: z.enum(ScrollMode).default(ScrollMode.OffScreen).transform((mode) => mode === ScrollMode.Continuous ? ScrollMode.OffScreen : mode),
     groupByArtist: z.boolean().default(false),
     showKeySignature: z.boolean().default(false),
     scale: z.number().min(0.1).default(1),
