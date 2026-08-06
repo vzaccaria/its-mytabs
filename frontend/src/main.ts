@@ -11,6 +11,7 @@ import { router } from "./router.ts";
 import { i18n } from "./i18n.ts";
 
 // CSS
+import "./webawesome.ts";
 import "./styles/main.scss";
 
 const app = createApp(App);

@@ -1,6 +1,6 @@
 import { io } from "socket.io-client";
 import { midiProgramCodeList } from "../../backend/common.ts";
-import { notify } from "@kyvg/vue3-notification";
+import type WaToast from "@awesome.me/webawesome/dist/components/toast/toast.js";
 import { SettingSchema } from "./zod.ts";
 
 export function connectSocketIO() {
@@ -59,25 +59,32 @@ export async function checkFetch(res: Response): Promise<void> {
     }
 }
 
-export function successMessage(msg: string): void {
-    notify({
-        text: msg,
-        type: "success",
+type ToastVariant = "success" | "danger";
+
+function showToast(message: string, variant: ToastVariant): void {
+    const toast = document.querySelector<WaToast>("#app-toast");
+    if (!toast) {
+        console.error(message);
+        return;
+    }
+
+    void toast.create(message, {
+        variant,
+        duration: 6000,
+        icon: variant === "success" ? "circle-check" : "circle-exclamation",
     });
+}
+
+export function successMessage(msg: string): void {
+    showToast(msg, "success");
 }
 
 export function generalError(e: unknown): void {
     if (!(e instanceof Error)) {
-        notify({
-            text: "Unknown error",
-            type: "error",
-        });
+        showToast("Unknown error", "danger");
         console.error("Unknown error", e);
     } else {
-        notify({
-            text: e.message,
-            type: "error",
-        });
+        showToast(e.message, "danger");
     }
 }
 

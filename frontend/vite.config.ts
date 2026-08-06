@@ -25,7 +25,13 @@ export default defineConfig({
         emptyOutDir: true,
     },
     plugins: [
-        vue(),
+        vue({
+            template: {
+                compilerOptions: {
+                    isCustomElement: (tag) => tag.startsWith("wa-"),
+                },
+            },
+        }),
         alphaTab(),
         viteCompression({
             algorithm: "gzip",

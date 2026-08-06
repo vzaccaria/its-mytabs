@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { useRoute } from "vue-router";
-import { Notifications } from "@kyvg/vue3-notification";
 import { computed, ref } from "vue";
 const route = useRoute();
 
@@ -10,7 +9,7 @@ const hideFooter = computed(() => route.meta?.hideFooter);
 </script>
 
 <template>
-    <div>
+    <div class="app-shell">
         <!-- Add :key to disable vue router re-use the same component -->
         <router-view :key="route.fullPath" />
 
@@ -20,20 +19,18 @@ const hideFooter = computed(() => route.meta?.hideFooter);
             <a href="https://github.com/louislam/its-mytabs" target="_blank">GitHub</a>
         </footer>
 
-        <notifications position="bottom right" />
+        <wa-toast id="app-toast" placement="bottom-end"></wa-toast>
     </div>
 </template>
 
-<style lang="scss" scoped>
-@import "../styles/vars.scss";
-
+<style scoped>
 footer {
     text-align: center;
     font-size: 0.9rem;
-    color: $color2-dark;
+    color: var(--wa-color-text-quiet);
 
     a {
-        color: $color2-dark;
+        color: inherit;
     }
 }
 </style>
