@@ -140,14 +140,14 @@ export default defineComponent({
             </div>
             <main slot="end" class="dashboard-content" :class="{ 'player-layout': $route.name === 'tab' }">
                 <router-view v-slot="{ Component }">
-                    <component :is="Component" />
+                    <component :is="Component" :key="$route.fullPath" />
                 </router-view>
             </main>
         </wa-split-panel>
 
         <main v-else-if="ready" class="dashboard-content" :class="{ 'player-layout': $route.name === 'tab' }">
             <router-view v-slot="{ Component }">
-                <component :is="Component" />
+                <component :is="Component" :key="$route.fullPath" />
             </router-view>
         </main>
 

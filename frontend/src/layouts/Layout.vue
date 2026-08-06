@@ -10,8 +10,7 @@ const hideFooter = computed(() => route.meta?.hideFooter);
 
 <template>
     <div class="app-shell">
-        <!-- Add :key to disable vue router re-use the same component -->
-        <router-view :key="route.fullPath" />
+        <router-view />
 
         <footer v-if="!hideFooter">
             It's MyTabs

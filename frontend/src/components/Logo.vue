@@ -23,9 +23,9 @@ export default {
 
 <style scoped lang="scss">
 .brand-link {
-    $width: 100px;
-    width: $width;
-    height: $width;
+    width: 4rem;
+    height: 4rem;
+    flex: 0 0 4rem;
     transition: opacity 0.2s ease-in-out;
 
     img {
@@ -36,6 +36,14 @@ export default {
 
     &:hover {
         opacity: 0.9;
+    }
+}
+
+@media (max-width: 900px) {
+    .brand-link {
+        width: 3rem;
+        height: 3rem;
+        flex-basis: 3rem;
     }
 }
 </style>

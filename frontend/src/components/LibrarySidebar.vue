@@ -53,7 +53,6 @@ const isRootDropTarget = ref(false);
 let rootDragDepth = 0;
 const tree = computed(() => buildLibraryTree());
 const activeTabId = computed(() => typeof route.params.id === "string" ? route.params.id : null);
-const selectedTabCount = computed(() => selectedTabIds.value.size);
 
 watch(editor, async (current) => {
     if (!current) return;
@@ -164,7 +163,7 @@ function selectTab(tab: LibraryTab, event: MouseEvent): void {
         else next.add(tab.id);
         selectedTabIds.value = next;
     } else {
-        selectedTabIds.value = new Set([tab.id]);
+        selectedTabIds.value = new Set();
     }
     selectionAnchorId.value = tab.id;
 }
@@ -487,24 +486,6 @@ onMounted(async () => {
             </wa-button>
         </header>
 
-        <wa-callout v-if="selectedTabCount > 0" class="selection-status" variant="brand" appearance="outlined" size="s">
-            <wa-icon slot="icon" name="object-group"></wa-icon>
-            <div class="status-content">
-                <strong>{{ selectedTabCount }} selected</strong>
-                <span>{{ isMovingTabs ? "Moving…" : "Drag to a folder · Cmd/Ctrl-click or Shift-click to change selection" }}</span>
-            </div>
-            <wa-button
-                appearance="plain"
-                size="xs"
-                aria-label="Clear tab selection"
-                title="Clear selection"
-                :disabled="isMovingTabs"
-                @click="clearTabSelection"
-            >
-                <wa-icon name="xmark"></wa-icon>
-            </wa-button>
-        </wa-callout>
-
         <wa-callout v-if="isUploading" class="upload-status" variant="brand" appearance="plain" size="s">
             <wa-spinner slot="icon"></wa-spinner>
             Importing tabs {{ uploadProgress }}
@@ -673,29 +654,8 @@ onMounted(async () => {
     letter-spacing: -0.02em;
 }
 
-.selection-status,
 .upload-status {
     margin: 0 0 var(--wa-space-s);
-}
-
-.selection-status {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    align-items: center;
-    gap: var(--wa-space-xs);
-}
-
-.status-content {
-    display: grid;
-    min-width: 0;
-    gap: var(--wa-space-3xs);
-}
-
-.status-content span {
-    overflow: hidden;
-    color: var(--wa-color-text-quiet);
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
 .library-nav {
@@ -743,6 +703,8 @@ onMounted(async () => {
 
 .root-tab::part(item) {
     padding-block: 0;
+    border-inline-start-color: transparent;
+    background-color: transparent;
 }
 
 .root-tab::part(label) {

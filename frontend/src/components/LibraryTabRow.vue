@@ -144,6 +144,11 @@ function finishDrag(): void {
     outline-offset: var(--wa-focus-ring-offset);
 }
 
+.library-tab-row.active .tab-link:focus-visible,
+.library-tab-row.selected .tab-link:focus-visible {
+    outline: none;
+}
+
 .tab-icon {
     width: 0.9rem;
     flex: 0 0 0.9rem;

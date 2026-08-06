@@ -278,6 +278,8 @@ function handleFolderAction(event: CustomEvent<{ item: HTMLElement & { value: st
 
 .tab-node::part(item) {
     padding-block: 0;
+    border-inline-start-color: transparent;
+    background-color: transparent;
 }
 
 .tab-node::part(label) {
