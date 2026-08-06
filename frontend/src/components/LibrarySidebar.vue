@@ -24,94 +24,43 @@ interface FolderOption {
     label: string;
 }
 
-const SIDEBAR_WIDTH_KEY = "library-sidebar-width";
-const MIN_SIDEBAR_WIDTH = 260;
-const MAX_SIDEBAR_WIDTH = 560;
-const MAIN_MIN_WIDTH = 420;
+type EditorControl = HTMLElement & {
+    focus(options?: FocusOptions): void;
+    select?: () => void;
+};
+
+interface PendingDelete {
+    kind: "folder" | "tab";
+    id: string;
+    label: string;
+    tab: LibraryTab | null;
+}
 
 const route = useRoute();
 const router = useRouter();
 const editor = ref<Editor | null>(null);
 const isSaving = ref(false);
-const editorControl = ref<HTMLInputElement | HTMLSelectElement | null>(null);
-const sidebarWidth = ref(300);
-const isResizing = ref(false);
+const editorControl = ref<EditorControl | null>(null);
 const isUploading = ref(false);
 const uploadProgress = ref("");
 const isMovingTabs = ref(false);
 const selectedTabIds = ref<Set<string>>(new Set());
+const selectionAnchorId = ref<string | null>(null);
+const pendingDelete = ref<PendingDelete | null>(null);
+const isDeleting = ref(false);
 const rootDropKind = ref<"files" | "tabs" | null>(null);
 const isRootDropTarget = ref(false);
-let resizeStartX = 0;
-let resizeStartWidth = 0;
 let rootDragDepth = 0;
 const tree = computed(() => buildLibraryTree());
 const activeTabId = computed(() => typeof route.params.id === "string" ? route.params.id : null);
 const selectedTabCount = computed(() => selectedTabIds.value.size);
-const maxSidebarWidth = computed(() => {
-    if (typeof window === "undefined") return MAX_SIDEBAR_WIDTH;
-    return Math.max(MIN_SIDEBAR_WIDTH, Math.min(MAX_SIDEBAR_WIDTH, window.innerWidth - MAIN_MIN_WIDTH));
-});
-const sidebarStyle = computed(() => ({
-    flexBasis: `${sidebarWidth.value}px`,
-    width: `${sidebarWidth.value}px`,
-}));
 
 watch(editor, async (current) => {
     if (!current) return;
     await nextTick();
     editorControl.value?.focus();
-    if (editorControl.value instanceof HTMLInputElement) {
-        editorControl.value.select();
-    }
+    editorControl.value?.select?.();
 });
-
-function clampSidebarWidth(width: number): number {
-    return Math.min(maxSidebarWidth.value, Math.max(MIN_SIDEBAR_WIDTH, width));
-}
-
-function persistSidebarWidth(): void {
-    try {
-        window.localStorage.setItem(SIDEBAR_WIDTH_KEY, sidebarWidth.value.toString());
-    } catch {
-        // Storage can be unavailable in private browser contexts.
-    }
-}
-
-function beginResize(event: PointerEvent): void {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    resizeStartX = event.clientX;
-    resizeStartWidth = sidebarWidth.value;
-    isResizing.value = true;
-    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-}
-
-function resizeSidebar(event: PointerEvent): void {
-    if (!isResizing.value) return;
-    sidebarWidth.value = clampSidebarWidth(resizeStartWidth + event.clientX - resizeStartX);
-}
-
-function finishResize(event: PointerEvent): void {
-    if (!isResizing.value) return;
-    isResizing.value = false;
-    const handle = event.currentTarget as HTMLElement;
-    if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId);
-    persistSidebarWidth();
-}
-
-function resizeWithKeyboard(event: KeyboardEvent): void {
-    let width = sidebarWidth.value;
-    if (event.key === "ArrowLeft") width -= 16;
-    else if (event.key === "ArrowRight") width += 16;
-    else if (event.key === "Home") width = MIN_SIDEBAR_WIDTH;
-    else if (event.key === "End") width = maxSidebarWidth.value;
-    else return;
-
-    event.preventDefault();
-    sidebarWidth.value = clampSidebarWidth(width);
-    persistSidebarWidth();
-}
 
 function hasDraggedFiles(event: DragEvent): boolean {
     return Array.from(event.dataTransfer?.types ?? []).includes("Files");
@@ -183,19 +132,51 @@ function describeError(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
 
-function toggleTabSelection(tab: LibraryTab): void {
-    const next = new Set(selectedTabIds.value);
-    if (next.has(tab.id)) next.delete(tab.id);
-    else next.add(tab.id);
-    selectedTabIds.value = next;
+function tabIdsInRenderOrder(nodes: LibraryFolderNode[], rootTabs: LibraryTab[]): string[] {
+    const result: string[] = [];
+    const visit = (node: LibraryFolderNode): void => {
+        for (const folder of node.folders) visit(folder);
+        for (const tab of node.tabs) result.push(tab.id);
+    };
+    for (const node of nodes) visit(node);
+    for (const tab of rootTabs) result.push(tab.id);
+    return result;
+}
+
+const orderedTabIds = computed(() => tabIdsInRenderOrder(tree.value.folders, tree.value.tabs));
+
+function selectTab(tab: LibraryTab, event: MouseEvent): void {
+    const additive = event.metaKey || event.ctrlKey;
+    const anchorIndex = selectionAnchorId.value === null ? -1 : orderedTabIds.value.indexOf(selectionAnchorId.value);
+    const tabIndex = orderedTabIds.value.indexOf(tab.id);
+
+    if (event.shiftKey && anchorIndex >= 0 && tabIndex >= 0) {
+        const start = Math.min(anchorIndex, tabIndex);
+        const end = Math.max(anchorIndex, tabIndex);
+        const range = orderedTabIds.value.slice(start, end + 1);
+        selectedTabIds.value = additive ? new Set([...selectedTabIds.value, ...range]) : new Set(range);
+        return;
+    }
+
+    if (additive) {
+        const next = new Set(selectedTabIds.value);
+        if (next.has(tab.id)) next.delete(tab.id);
+        else next.add(tab.id);
+        selectedTabIds.value = next;
+    } else {
+        selectedTabIds.value = new Set([tab.id]);
+    }
+    selectionAnchorId.value = tab.id;
 }
 
 function selectOnly(tab: LibraryTab): void {
     selectedTabIds.value = new Set([tab.id]);
+    selectionAnchorId.value = tab.id;
 }
 
 function clearTabSelection(): void {
     selectedTabIds.value = new Set();
+    selectionAnchorId.value = null;
 }
 
 async function moveTabsByDrop(tabIds: string[], folderId: string | null): Promise<void> {
@@ -424,38 +405,64 @@ async function submitEditor(): Promise<void> {
     }
 }
 
-function closeEditor(): void {
-    if (!isSaving.value) {
-        editor.value = null;
+function closeEditor(event?: Event): void {
+    if (isSaving.value) {
+        event?.preventDefault();
+        return;
     }
+    editor.value = null;
 }
 
-async function removeFolder(folder: LibraryFolder): Promise<void> {
-    if (!window.confirm(`Delete the empty folder "${folder.name}"?`)) return;
-    await mutateLibrary(`/api/folder/${encodeURIComponent(folder.id)}`, "DELETE", undefined, "Folder deleted");
+function requestRemoveFolder(folder: LibraryFolder): void {
+    pendingDelete.value = {
+        kind: "folder",
+        id: folder.id,
+        label: folder.name,
+        tab: null,
+    };
 }
 
-async function removeTab(tab: LibraryTab): Promise<void> {
-    const label = tab.artist ? `${tab.artist} — ${tab.title}` : tab.title;
-    if (!window.confirm(`Delete "${label}" and its associated media?`)) return;
-    const deleted = await mutateLibrary(`/api/tab/${encodeURIComponent(tab.id)}`, "DELETE", undefined, "Tab deleted");
-    if (deleted) {
-        const next = new Set(selectedTabIds.value);
-        next.delete(tab.id);
-        selectedTabIds.value = next;
+function requestRemoveTab(tab: LibraryTab): void {
+    pendingDelete.value = {
+        kind: "tab",
+        id: tab.id,
+        label: tab.artist ? `${tab.artist} — ${tab.title}` : tab.title,
+        tab,
+    };
+}
+
+function closeDeleteDialog(event?: Event): void {
+    if (isDeleting.value) {
+        event?.preventDefault();
+        return;
     }
-    if (deleted && activeTabId.value === tab.id) {
-        await router.push("/");
+    pendingDelete.value = null;
+}
+
+async function confirmDelete(): Promise<void> {
+    const pending = pendingDelete.value;
+    if (!pending || isDeleting.value) return;
+
+    isDeleting.value = true;
+    try {
+        const path = pending.kind === "folder" ? `/api/folder/${encodeURIComponent(pending.id)}` : `/api/tab/${encodeURIComponent(pending.id)}`;
+        const deleted = await mutateLibrary(path, "DELETE", undefined, pending.kind === "folder" ? "Folder deleted" : "Tab deleted");
+        if (!deleted) return;
+
+        if (pending.kind === "tab") {
+            const next = new Set(selectedTabIds.value);
+            next.delete(pending.id);
+            selectedTabIds.value = next;
+            if (selectionAnchorId.value === pending.id) selectionAnchorId.value = null;
+            if (activeTabId.value === pending.id) await router.push("/");
+        }
+        pendingDelete.value = null;
+    } finally {
+        isDeleting.value = false;
     }
 }
 
 onMounted(async () => {
-    try {
-        const storedWidth = Number.parseInt(window.localStorage.getItem(SIDEBAR_WIDTH_KEY) ?? "", 10);
-        if (Number.isFinite(storedWidth)) sidebarWidth.value = clampSidebarWidth(storedWidth);
-    } catch {
-        sidebarWidth.value = clampSidebarWidth(sidebarWidth.value);
-    }
     try {
         await loadLibrary();
     } catch (error) {
@@ -465,33 +472,48 @@ onMounted(async () => {
 </script>
 
 <template>
-    <aside class="library-sidebar" :class="{ resizing: isResizing }" :style="sidebarStyle" aria-label="Tab library">
+    <aside class="library-sidebar" aria-label="Tab library">
         <header class="sidebar-header">
             <div>
                 <span class="sidebar-eyebrow">Tabs</span>
                 <div class="sidebar-title-row">
                     <h2>Library</h2>
-                    <span class="library-count">{{ libraryState.tabs.length }}</span>
+                    <wa-badge appearance="outlined" pill>{{ libraryState.tabs.length }}</wa-badge>
                 </div>
             </div>
-            <button type="button" class="new-folder-button" @click="beginCreateFolder(null)">
-                <font-awesome-icon icon="folder-plus" />
-                <span>New</span>
-            </button>
+            <wa-button appearance="outlined" variant="brand" size="s" @click="beginCreateFolder(null)">
+                <wa-icon name="folder-plus"></wa-icon>
+                New
+            </wa-button>
         </header>
-        <div v-if="selectedTabCount > 0" class="selection-status" role="status">
-            <span><strong>{{ selectedTabCount }}</strong> selected</span>
-            <span>{{ isMovingTabs ? "Moving…" : "Drag to a folder" }}</span>
-            <button type="button" aria-label="Clear tab selection" title="Clear selection" :disabled="isMovingTabs" @click="clearTabSelection">
-                <font-awesome-icon icon="xmark" />
-            </button>
-        </div>
-        <div v-if="isUploading" class="upload-status" role="status">
-            <span class="upload-spinner" aria-hidden="true"></span>
-            Importing tabs {{ uploadProgress }}
-        </div>
 
-        <div v-if="!libraryState.ready" class="sidebar-status">Loading library…</div>
+        <wa-callout v-if="selectedTabCount > 0" class="selection-status" variant="brand" appearance="outlined" size="s">
+            <wa-icon slot="icon" name="object-group"></wa-icon>
+            <div class="status-content">
+                <strong>{{ selectedTabCount }} selected</strong>
+                <span>{{ isMovingTabs ? "Moving…" : "Drag to a folder · Cmd/Ctrl-click or Shift-click to change selection" }}</span>
+            </div>
+            <wa-button
+                appearance="plain"
+                size="xs"
+                aria-label="Clear tab selection"
+                title="Clear selection"
+                :disabled="isMovingTabs"
+                @click="clearTabSelection"
+            >
+                <wa-icon name="xmark"></wa-icon>
+            </wa-button>
+        </wa-callout>
+
+        <wa-callout v-if="isUploading" class="upload-status" variant="brand" appearance="plain" size="s">
+            <wa-spinner slot="icon"></wa-spinner>
+            Importing tabs {{ uploadProgress }}
+        </wa-callout>
+
+        <div v-if="!libraryState.ready" class="sidebar-status">
+            <wa-spinner></wa-spinner>
+            Loading library…
+        </div>
         <nav v-else class="library-nav" aria-label="Folders and tabs">
             <div
                 class="root-label"
@@ -503,12 +525,12 @@ onMounted(async () => {
                 @drop="handleRootDrop"
             >
                 <span>
-                    <font-awesome-icon icon="folder-open" />
+                    <wa-icon name="folder-open" aria-hidden="true"></wa-icon>
                     {{ rootDropKind === "tabs" ? "Move here" : rootDropKind === "files" ? "Import here" : "Library root" }}
                 </span>
-                <span v-if="tree.tabs.length > 0 && !rootDropKind" class="root-count">{{ tree.tabs.length }}</span>
+                <wa-badge v-if="tree.tabs.length > 0 && !rootDropKind" appearance="outlined" pill>{{ tree.tabs.length }}</wa-badge>
             </div>
-            <ul class="library-tree">
+            <wa-tree class="library-tree" selection="single">
                 <FolderTreeItem
                     v-for="folder in tree.folders"
                     :key="folder.id"
@@ -518,260 +540,170 @@ onMounted(async () => {
                     @create="beginCreateFolder"
                     @rename-folder="beginRenameFolder"
                     @move-folder="beginMoveFolder"
-                    @delete-folder="removeFolder"
+                    @delete-folder="requestRemoveFolder"
                     @rename-tab="beginRenameTab"
-                    @toggle-tab-selection="toggleTabSelection"
+                    @select-tab="selectTab"
                     @select-only="selectOnly"
-                    @delete-tab="removeTab"
+                    @delete-tab="requestRemoveTab"
                     @drop-files="uploadTabFiles"
                     @drop-tabs="moveTabsByDrop"
                 />
-                <li v-for="tab in tree.tabs" :key="tab.id">
+                <wa-tree-item v-for="tab in tree.tabs" :key="tab.id" class="root-tab" :selected="activeTabId === tab.id">
                     <LibraryTabRow
                         :tab="tab"
                         :active="activeTabId === tab.id"
                         :selected="selectedTabIds.has(tab.id)"
                         :selected-tab-ids="selectedTabIds"
                         @rename="beginRenameTab"
-                        @toggle-selection="toggleTabSelection"
+                        @select="selectTab"
                         @select-only="selectOnly"
-                        @delete="removeTab"
+                        @delete="requestRemoveTab"
                     />
-                </li>
-            </ul>
+                </wa-tree-item>
+            </wa-tree>
             <div v-if="tree.folders.length === 0 && tree.tabs.length === 0" class="sidebar-status empty-state">
-                <font-awesome-icon icon="folder-plus" />
+                <wa-icon name="folder-plus"></wa-icon>
                 <span>No tabs yet</span>
             </div>
         </nav>
-        <div
-            class="resize-handle"
-            role="separator"
-            aria-label="Resize tab library"
-            aria-orientation="vertical"
-            :aria-valuemin="MIN_SIDEBAR_WIDTH"
-            :aria-valuemax="maxSidebarWidth"
-            :aria-valuenow="sidebarWidth"
-            tabindex="0"
-            title="Drag to resize the library"
-            @pointerdown="beginResize"
-            @pointermove="resizeSidebar"
-            @pointerup="finishResize"
-            @pointercancel="finishResize"
-            @keydown="resizeWithKeyboard"
-        ></div>
     </aside>
 
-    <Teleport to="body">
-        <div v-if="editor" class="dialog-backdrop" @mousedown.self="closeEditor">
-            <form
-                class="editor-dialog"
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="library-editor-title"
-                @submit.prevent="submitEditor"
-                @keydown.esc.prevent="closeEditor"
-            >
-                <header class="dialog-header">
-                    <div class="dialog-icon" aria-hidden="true">
-                        <font-awesome-icon :icon="editorIcon" />
-                    </div>
-                    <div>
-                        <h3 id="library-editor-title">{{ editor.label }}</h3>
-                        <p>{{ editorDescription }}</p>
-                    </div>
-                    <button type="button" class="dialog-close" aria-label="Close dialog" :disabled="isSaving" @click="closeEditor">
-                        <font-awesome-icon icon="xmark" />
-                    </button>
-                </header>
-
-                <div class="dialog-body">
-                    <label for="library-editor-control">{{ editorUsesName ? "Name" : "Destination" }}</label>
-                    <input
-                        v-if="editorUsesName"
-                        id="library-editor-control"
-                        v-model="editor.value"
-                        ref="editorControl"
-                        class="form-control"
-                        maxlength="100"
-                        autocomplete="off"
-                        autofocus
-                    />
-                    <select v-else id="library-editor-control" ref="editorControl" v-model="editor.destinationId" class="form-select" autofocus>
-                        <option value="">Library root</option>
-                        <option v-for="folder in destinationOptions" :key="folder.id" :value="folder.id">{{ folder.label }}</option>
-                    </select>
-                </div>
-
-                <footer class="dialog-actions">
-                    <button type="button" class="btn btn-secondary" :disabled="isSaving" @click="closeEditor">Cancel</button>
-                    <button type="submit" class="btn btn-primary" :disabled="isSaving">
-                        <font-awesome-icon v-if="!isSaving" icon="check" />
-                        <span>{{ isSaving ? "Saving…" : submitLabel }}</span>
-                    </button>
-                </footer>
-            </form>
+    <wa-dialog v-if="editor" class="editor-dialog" :label="editor.label" open @wa-hide="closeEditor">
+        <div class="dialog-intro">
+            <wa-icon :name="editorIcon" aria-hidden="true"></wa-icon>
+            <p>{{ editorDescription }}</p>
         </div>
-    </Teleport>
+
+        <wa-input
+            v-if="editorUsesName"
+            ref="editorControl"
+            label="Name"
+            :value="editor.value"
+            maxlength="100"
+            autocomplete="off"
+            autofocus
+            @input="editor.value = $event.target.value"
+            @keydown.enter.prevent="submitEditor"
+        ></wa-input>
+        <wa-select
+            v-else
+            ref="editorControl"
+            label="Destination"
+            :value="editor.destinationId"
+            autofocus
+            @change="editor.destinationId = $event.target.value"
+        >
+            <wa-option value="">Library root</wa-option>
+            <wa-option v-for="folder in destinationOptions" :key="folder.id" :value="folder.id">{{ folder.label }}</wa-option>
+        </wa-select>
+
+        <div slot="footer" class="dialog-actions">
+            <wa-button appearance="plain" :disabled="isSaving" @click="closeEditor">Cancel</wa-button>
+            <wa-button variant="brand" appearance="filled" :loading="isSaving" :disabled="isSaving" @click="submitEditor">
+                <wa-icon v-if="!isSaving" name="check"></wa-icon>
+                {{ isSaving ? "Saving…" : submitLabel }}
+            </wa-button>
+        </div>
+    </wa-dialog>
+
+    <wa-dialog
+        v-if="pendingDelete"
+        class="delete-dialog"
+        :label="pendingDelete.kind === 'folder' ? 'Delete empty folder?' : 'Delete tab and media?'"
+        open
+        @wa-hide="closeDeleteDialog"
+    >
+        <p>
+            {{ pendingDelete.kind === "folder" ? `Delete the empty folder “${pendingDelete.label}”?` : `Delete “${pendingDelete.label}” and its associated media?` }}
+        </p>
+        <div slot="footer" class="dialog-actions">
+            <wa-button appearance="plain" :disabled="isDeleting" @click="closeDeleteDialog">Cancel</wa-button>
+            <wa-button variant="danger" appearance="filled" :loading="isDeleting" :disabled="isDeleting" @click="confirmDelete">
+                <wa-icon v-if="!isDeleting" name="trash-can"></wa-icon>
+                {{ isDeleting ? "Deleting…" : "Delete" }}
+            </wa-button>
+        </div>
+    </wa-dialog>
 </template>
 
-<style scoped lang="scss">
+<style scoped>
 .library-sidebar {
-    position: sticky;
-    top: 0;
+    position: relative;
     display: flex;
     overflow: hidden;
+    min-width: 0;
+    height: 100%;
+    min-height: 0;
     flex-direction: column;
-    height: calc(100vh - 120px);
-    padding: 1rem 0.85rem 1.25rem;
-    border-right: 1px solid rgba(var(--bs-secondary-rgb), 0.16);
-    background: linear-gradient(180deg, var(--bs-body-bg) 0%, var(--bs-tertiary-bg) 140%);
-    box-shadow: 0.4rem 0 1.5rem rgba(0, 0, 0, 0.08);
-
-    &.resizing {
-        user-select: none;
-    }
+    padding: var(--wa-space-l) var(--wa-space-m);
+    border-inline-end: var(--wa-border-width-s) solid var(--wa-color-neutral-border-quiet);
+    background: linear-gradient(180deg, var(--wa-color-surface-default), var(--wa-color-surface-lowered) 140%);
 }
 
 .sidebar-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.75rem;
-    margin-bottom: 1rem;
-    padding: 0 0.25rem;
-}
-
-.selection-status {
-    display: grid;
-    grid-template-columns: auto 1fr auto;
-    gap: 0.45rem;
-    align-items: center;
-    margin: -0.35rem 0 0.7rem;
-    padding: 0.45rem 0.55rem;
-    border: 1px solid rgba(var(--bs-primary-rgb), 0.32);
-    border-radius: 0.45rem;
-    background: rgba(var(--bs-primary-rgb), 0.12);
-    color: var(--bs-primary-text-emphasis);
-    font-size: 0.72rem;
-
-    span:nth-child(2) {
-        overflow: hidden;
-        color: var(--bs-secondary-color);
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    button {
-        display: grid;
-        width: 1.4rem;
-        height: 1.4rem;
-        place-items: center;
-        border: 0;
-        border-radius: 50%;
-        background: transparent;
-        color: inherit;
-
-        &:hover,
-        &:focus-visible {
-            background: rgba(var(--bs-primary-rgb), 0.2);
-            outline: none;
-        }
-    }
-}
-
-.upload-status {
-    display: flex;
-    gap: 0.5rem;
-    align-items: center;
-    margin: -0.35rem 0 0.7rem;
-    padding: 0.45rem 0.55rem;
-    border-radius: 0.45rem;
-    background: rgba(var(--bs-primary-rgb), 0.12);
-    color: var(--bs-primary-text-emphasis);
-    font-size: 0.75rem;
-}
-
-.upload-spinner {
-    width: 0.8rem;
-    height: 0.8rem;
-    border: 2px solid rgba(var(--bs-primary-rgb), 0.28);
-    border-top-color: var(--bs-primary);
-    border-radius: 50%;
-    animation: upload-spin 700ms linear infinite;
-}
-
-@keyframes upload-spin {
-    to {
-        transform: rotate(360deg);
-    }
+    gap: var(--wa-space-m);
+    margin-block-end: var(--wa-space-m);
+    padding-inline: var(--wa-space-2xs);
 }
 
 .sidebar-eyebrow {
     display: block;
-    margin-bottom: 0.08rem;
-    color: var(--bs-secondary-color);
-    font-size: 0.66rem;
-    font-weight: 700;
+    margin-block-end: var(--wa-space-3xs);
+    color: var(--wa-color-text-quiet);
+    font-size: var(--wa-font-size-xs);
+    font-weight: var(--wa-font-weight-bold);
     letter-spacing: 0.1em;
     text-transform: uppercase;
 }
 
 .sidebar-title-row {
     display: flex;
-    gap: 0.5rem;
     align-items: center;
-
-    h2 {
-        margin: 0;
-        color: var(--bs-emphasis-color);
-        font-size: 1.15rem;
-        font-weight: 700;
-        letter-spacing: -0.02em;
-    }
+    gap: var(--wa-space-xs);
 }
 
-.library-count,
-.root-count {
-    display: inline-grid;
-    min-width: 1.4rem;
-    height: 1.4rem;
-    place-items: center;
-    padding: 0 0.35rem;
-    border-radius: 999px;
-    background: rgba(var(--bs-secondary-rgb), 0.12);
-    color: var(--bs-secondary-color);
-    font-size: 0.68rem;
-    font-variant-numeric: tabular-nums;
+.sidebar-title-row h2 {
+    margin: 0;
+    color: var(--wa-color-text-normal);
+    font-size: var(--wa-font-size-l);
+    font-weight: var(--wa-font-weight-bold);
+    letter-spacing: -0.02em;
 }
 
-.new-folder-button {
-    display: inline-flex;
-    gap: 0.4rem;
-    align-items: center;
-    border: 1px solid rgba(var(--bs-primary-rgb), 0.38);
-    padding: 0.4rem 0.65rem;
-    border-radius: 0.5rem;
-    background: rgba(var(--bs-primary-rgb), 0.12);
-    color: var(--bs-primary-text-emphasis);
-    font-size: 0.78rem;
-    font-weight: 600;
-    transition: background-color 120ms ease, border-color 120ms ease, transform 120ms ease;
+.selection-status,
+.upload-status {
+    margin: 0 0 var(--wa-space-s);
+}
 
-    &:hover,
-    &:focus-visible {
-        border-color: rgba(var(--bs-primary-rgb), 0.65);
-        background: rgba(var(--bs-primary-rgb), 0.2);
-        outline: none;
-        transform: translateY(-1px);
-    }
+.selection-status {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: var(--wa-space-xs);
+}
+
+.status-content {
+    display: grid;
+    min-width: 0;
+    gap: var(--wa-space-3xs);
+}
+
+.status-content span {
+    overflow: hidden;
+    color: var(--wa-color-text-quiet);
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .library-nav {
     overflow: auto;
     min-width: 0;
+    min-height: 0;
     flex: 1;
-    padding-right: 0.15rem;
+    padding-inline-end: var(--wa-space-3xs);
     scrollbar-width: thin;
 }
 
@@ -779,192 +711,99 @@ onMounted(async () => {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin: 0.1rem 0 0.35rem;
-    padding: 0.35rem;
-    color: var(--bs-secondary-color);
-    font-size: 0.68rem;
-    font-weight: 700;
+    margin: var(--wa-space-3xs) 0 var(--wa-space-xs);
+    padding: var(--wa-space-xs);
+    border-radius: var(--wa-border-radius-m);
+    color: var(--wa-color-text-quiet);
+    font-size: var(--wa-font-size-xs);
+    font-weight: var(--wa-font-weight-bold);
     letter-spacing: 0.055em;
     text-transform: uppercase;
-    border-radius: 0.4rem;
     transition: background-color 120ms ease, box-shadow 120ms ease;
-
-    &.drop-target {
-        background: rgba(var(--bs-primary-rgb), 0.18);
-        color: var(--bs-primary-text-emphasis);
-        box-shadow: inset 0 0 0 1px rgba(var(--bs-primary-rgb), 0.6);
-    }
-
-    > span:first-child {
-        display: inline-flex;
-        gap: 0.4rem;
-        align-items: center;
-    }
 }
 
-.root-count {
-    min-width: 1.25rem;
-    height: 1.25rem;
-    letter-spacing: normal;
+.root-label.drop-target {
+    background: var(--wa-color-brand-fill-normal);
+    color: var(--wa-color-brand-on-normal);
+    box-shadow: inset 0 0 0 1px var(--wa-color-brand-border-normal);
+}
+
+.root-label > span:first-child {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--wa-space-xs);
+}
+
+.library-tree {
+    width: 100%;
+    font-size: 0.875rem;
+    --indent-guide-color: var(--wa-color-neutral-border-quiet);
+    --indent-guide-width: 1px;
+}
+
+.root-tab::part(item) {
+    padding-block: 0;
+}
+
+.root-tab::part(label) {
+    display: block;
+    min-width: 0;
+    padding: 0;
 }
 
 .sidebar-status {
-    padding: 0.6rem 0.35rem;
-    color: var(--bs-secondary-color);
-    font-size: 0.76rem;
+    display: flex;
+    align-items: center;
+    gap: var(--wa-space-xs);
+    padding: var(--wa-space-s) var(--wa-space-xs);
+    color: var(--wa-color-text-quiet);
+    font-size: var(--wa-font-size-s);
 }
 
 .empty-state {
     display: grid;
     justify-items: center;
-    gap: 0.5rem;
-    padding: 2rem 1rem;
-    text-transform: none;
+    gap: var(--wa-space-xs);
+    padding: var(--wa-space-2xl) var(--wa-space-m);
 }
 
-.library-tree,
-.library-tree > li {
-    list-style: none;
+.editor-dialog,
+.delete-dialog {
+    --width: min(440px, calc(100vw - 2rem));
+}
+
+.dialog-intro {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--wa-space-s);
+    margin-block-end: var(--wa-space-m);
+    color: var(--wa-color-text-quiet);
+}
+
+.dialog-intro > wa-icon {
+    flex: 0 0 auto;
+    padding: var(--wa-space-xs);
+    border-radius: var(--wa-border-radius-m);
+    background: var(--wa-color-brand-fill-quiet);
+    color: var(--wa-color-brand-on-quiet);
+}
+
+.dialog-intro p,
+.delete-dialog p {
     margin: 0;
-    padding: 0;
-}
-
-.resize-handle {
-    position: absolute;
-    z-index: 40;
-    top: 0;
-    right: 0;
-    width: 0.55rem;
-    height: 100%;
-    cursor: col-resize;
-    touch-action: none;
-
-    &::after {
-        position: absolute;
-        top: 50%;
-        right: 2px;
-        width: 2px;
-        height: 3rem;
-        border-radius: 999px;
-        background: rgba(var(--bs-secondary-rgb), 0.28);
-        content: "";
-        transform: translateY(-50%);
-        transition: background-color 120ms ease, height 120ms ease;
-    }
-
-    &:hover::after,
-    &:focus-visible::after,
-    .resizing &::after {
-        height: 4.5rem;
-        background: var(--bs-primary);
-    }
-
-    &:focus-visible {
-        outline: 2px solid var(--bs-primary);
-        outline-offset: -2px;
-    }
-}
-
-.dialog-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 2100;
-    display: grid;
-    place-items: center;
-    padding: 1rem;
-    background: rgba(7, 10, 14, 0.6);
-    backdrop-filter: blur(4px);
-}
-
-.editor-dialog {
-    width: min(440px, 100%);
-    overflow: hidden;
-    border: 1px solid var(--bs-border-color);
-    border-radius: 0.85rem;
-    background: var(--bs-body-bg);
-    color: var(--bs-body-color);
-    box-shadow: 0 1.5rem 4rem rgba(0, 0, 0, 0.42);
-}
-
-.dialog-header {
-    position: relative;
-    display: grid;
-    grid-template-columns: 2.5rem 1fr auto;
-    gap: 0.8rem;
-    align-items: start;
-    padding: 1.15rem 1.15rem 0.9rem;
-
-    h3 {
-        margin: 0 0 0.25rem;
-        color: var(--bs-emphasis-color);
-        font-size: 1rem;
-        font-weight: 700;
-    }
-
-    p {
-        margin: 0;
-        color: var(--bs-secondary-color);
-        font-size: 0.78rem;
-        line-height: 1.45;
-    }
-}
-
-.dialog-icon {
-    display: grid;
-    width: 2.5rem;
-    height: 2.5rem;
-    place-items: center;
-    border-radius: 0.65rem;
-    background: rgba(var(--bs-primary-rgb), 0.14);
-    color: var(--bs-primary);
-}
-
-.dialog-close {
-    display: grid;
-    width: 1.9rem;
-    height: 1.9rem;
-    place-items: center;
-    border: 0;
-    border-radius: 50%;
-    background: transparent;
-    color: var(--bs-secondary-color);
-
-    &:hover,
-    &:focus-visible {
-        background: var(--bs-tertiary-bg);
-        color: var(--bs-emphasis-color);
-        outline: none;
-    }
-}
-
-.dialog-body {
-    display: grid;
-    gap: 0.4rem;
-    padding: 0.7rem 1.15rem 1.25rem;
-
-    label {
-        color: var(--bs-secondary-color);
-        font-size: 0.74rem;
-        font-weight: 700;
-        letter-spacing: 0.04em;
-        text-transform: uppercase;
-    }
+    line-height: var(--wa-line-height-normal);
 }
 
 .dialog-actions {
     display: flex;
     justify-content: flex-end;
-    gap: 0.6rem;
-    padding: 0.9rem 1.15rem;
-    border-top: 1px solid var(--bs-border-color);
-    background: var(--bs-tertiary-bg);
+    gap: var(--wa-space-xs);
+}
 
-    .btn {
-        display: inline-flex;
-        gap: 0.45rem;
-        align-items: center;
-        min-width: 6.5rem;
-        justify-content: center;
+@media (max-width: 900px) {
+    .library-sidebar {
+        border-inline-end: 0;
+        padding: var(--wa-space-m);
     }
 }
 </style>

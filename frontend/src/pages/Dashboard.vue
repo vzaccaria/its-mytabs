@@ -1,17 +1,16 @@
 <script>
 import { defineComponent } from "vue";
-import { BButton, BButtonGroup, BFormInput, BSpinner } from "bootstrap-vue-next";
 import { authClient, isLoggedIn } from "../auth-client.ts";
-import { notify } from "@kyvg/vue3-notification";
 import Logo from "../components/Logo.vue";
 import LibrarySidebar from "../components/LibrarySidebar.vue";
 
+const SIDEBAR_WIDTH_KEY = "library-sidebar-width";
+const MOBILE_QUERY = "(max-width: 900px)";
+const MIN_SIDEBAR_WIDTH = 260;
+const MAX_SIDEBAR_WIDTH = 560;
+
 export default defineComponent({
     components: {
-        BButton,
-        BButtonGroup,
-        BFormInput,
-        BSpinner,
         Logo,
         LibrarySidebar,
     },
@@ -19,197 +18,252 @@ export default defineComponent({
         return {
             isLoggedIn: false,
             ready: false,
-            fixedNavbar: false,
+            isMobile: false,
+            libraryDrawerOpen: false,
+            sidebarWidth: 300,
+            viewportMedia: null,
         };
     },
     async mounted() {
+        this.viewportMedia = window.matchMedia(MOBILE_QUERY);
+        this.updateViewport(this.viewportMedia);
+        this.viewportMedia.addEventListener("change", this.updateViewport);
+
+        try {
+            const storedWidth = Number.parseInt(window.localStorage.getItem(SIDEBAR_WIDTH_KEY) ?? "", 10);
+            if (Number.isFinite(storedWidth)) {
+                this.sidebarWidth = this.clampSidebarWidth(storedWidth);
+            }
+        } catch {
+            this.sidebarWidth = this.clampSidebarWidth(this.sidebarWidth);
+        }
+
         this.isLoggedIn = await isLoggedIn();
         this.ready = true;
     },
+    beforeUnmount() {
+        this.viewportMedia?.removeEventListener("change", this.updateViewport);
+    },
     watch: {
         $route() {
-            this.fixedNavbar = false;
+            this.libraryDrawerOpen = false;
         },
     },
     methods: {
-        async signOut() {
-            const res = await authClient.signOut();
-            this.$router.push("/login");
+        clampSidebarWidth(width) {
+            return Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, width));
         },
-        onSetFixedHeader(val) {
-            this.fixedNavbar = val;
+        updateViewport(media) {
+            this.isMobile = media.matches;
+            if (!this.isMobile) this.libraryDrawerOpen = false;
+        },
+        persistSidebarWidth(event) {
+            this.sidebarWidth = this.clampSidebarWidth(event.currentTarget.positionInPixels);
+            try {
+                window.localStorage.setItem(SIDEBAR_WIDTH_KEY, this.sidebarWidth.toString());
+            } catch {
+                // Storage can be unavailable in private browser contexts.
+            }
+        },
+        async signOut() {
+            await authClient.signOut();
+            await this.$router.push("/login");
         },
     },
 });
 </script>
 
 <template>
-    <div
-        :class='{
-            "fixed-navbar": fixedNavbar,
-        }'
-    >
-        <div class="my-navbar">
+    <wa-page class="app-page" mobile-breakpoint="900px">
+        <div slot="header" class="app-header">
             <Logo />
 
-            <div class="toolbar">
-                <div class="left" v-show="ready">
-                    <router-link to="/" v-if="isLoggedIn">
-                        <font-awesome-icon :icon='["fas", "folder"]' />
-                        Tabs
-                    </router-link>
+            <wa-button
+                v-if="ready && isLoggedIn && isMobile"
+                class="library-toggle"
+                appearance="plain"
+                size="s"
+                aria-label="Open tab library"
+                @click="libraryDrawerOpen = true"
+            >
+                <wa-icon name="folder-tree"></wa-icon>
+                <span>Library</span>
+            </wa-button>
 
-                    <router-link to="/new-tab" v-if="isLoggedIn">
-                        <font-awesome-icon :icon='["fas", "plus"]' />
-                        New Tab
-                    </router-link>
+            <nav v-show="ready" class="primary-navigation" aria-label="Primary navigation">
+                <router-link v-if="isLoggedIn" v-slot="{ navigate, isActive }" to="/" custom>
+                    <wa-button :appearance="isActive ? 'filled' : 'plain'" size="s" aria-label="Tabs" @click="navigate">
+                        <wa-icon name="folder"></wa-icon>
+                        <span>Tabs</span>
+                    </wa-button>
+                </router-link>
 
-                    <router-link to="/settings">
-                        <font-awesome-icon :icon='["fas", "gear"]' />
-                        Settings
-                    </router-link>
-                </div>
+                <router-link v-if="isLoggedIn" v-slot="{ navigate, isActive }" to="/new-tab" custom>
+                    <wa-button :appearance="isActive ? 'filled' : 'plain'" size="s" aria-label="New Tab" @click="navigate">
+                        <wa-icon name="plus"></wa-icon>
+                        <span>New Tab</span>
+                    </wa-button>
+                </router-link>
 
-                <div class="right" v-show="ready">
-                    <a href="#" @click.prevent="signOut()" v-if="isLoggedIn">
-                        <font-awesome-icon :icon='["fas", "arrow-right-from-bracket"]' />
-                        Log out
-                    </a>
+                <router-link v-slot="{ navigate, isActive }" to="/settings" custom>
+                    <wa-button :appearance="isActive ? 'filled' : 'plain'" size="s" aria-label="Settings" @click="navigate">
+                        <wa-icon name="gear"></wa-icon>
+                        <span>Settings</span>
+                    </wa-button>
+                </router-link>
+            </nav>
 
-                    <router-link to="/login" v-else>
-                        <font-awesome-icon :icon='["fas", "arrow-right-to-bracket"]' />
-                        Log in
-                    </router-link>
-                </div>
+            <div v-show="ready" class="account-actions">
+                <wa-button v-if="isLoggedIn" appearance="plain" size="s" aria-label="Log out" @click="signOut">
+                    <wa-icon name="arrow-right-from-bracket"></wa-icon>
+                    <span>Log out</span>
+                </wa-button>
+                <router-link v-else v-slot="{ navigate }" to="/login" custom>
+                    <wa-button appearance="plain" size="s" aria-label="Log in" @click="navigate">
+                        <wa-icon name="arrow-right-to-bracket"></wa-icon>
+                        <span>Log in</span>
+                    </wa-button>
+                </router-link>
             </div>
         </div>
 
-        <div class="dashboard-body" :class="{ 'player-layout': $route.name === 'tab' }">
-            <LibrarySidebar v-if="ready && isLoggedIn" />
-            <main class="dashboard-content">
+        <wa-split-panel
+            v-if="ready && isLoggedIn && !isMobile"
+            class="dashboard-split"
+            primary="start"
+            :position-in-pixels="sidebarWidth"
+            @wa-reposition="persistSidebarWidth"
+        >
+            <wa-icon slot="divider" name="grip-vertical" aria-hidden="true"></wa-icon>
+            <div slot="start" class="sidebar-panel">
+                <LibrarySidebar />
+            </div>
+            <main slot="end" class="dashboard-content" :class="{ 'player-layout': $route.name === 'tab' }">
                 <router-view v-slot="{ Component }">
-                    <component :is="Component" @setFixedHeader="onSetFixedHeader" />
+                    <component :is="Component" />
                 </router-view>
             </main>
-        </div>
-    </div>
+        </wa-split-panel>
+
+        <main v-else class="dashboard-content" :class="{ 'player-layout': $route.name === 'tab' }">
+            <router-view v-slot="{ Component }">
+                <component :is="Component" />
+            </router-view>
+        </main>
+
+        <wa-drawer
+            v-if="ready && isLoggedIn && isMobile"
+            label="Tab library"
+            placement="start"
+            light-dismiss
+            :open="libraryDrawerOpen"
+            @wa-after-hide="libraryDrawerOpen = false"
+        >
+            <LibrarySidebar />
+        </wa-drawer>
+    </wa-page>
 </template>
 
-<style lang="scss" scoped>
-@import "../styles/vars.scss";
-
-$navHeight: 100px;
-
-.fixed-navbar {
-    .my-navbar {
-        position: fixed;
-        top: 0;
-        left: 0;
-        right: 0;
-        z-index: 1000;
-        width: 100vw;
-        margin-bottom: 0;
-        background-color: #212529;
-    }
+<style scoped>
+.app-page {
+    min-height: 100vh;
 }
 
-.dashboard-body {
-    display: flex;
-    align-items: flex-start;
+.app-page::part(header) {
+    position: sticky;
+    z-index: 1000;
+    top: 0;
+    border-bottom: var(--wa-border-width-s) solid var(--wa-color-neutral-border-quiet);
+    background: color-mix(in oklab, var(--wa-color-surface-default) 94%, transparent);
+    backdrop-filter: blur(12px);
+}
+
+.app-page::part(main),
+.app-page::part(main-content) {
     min-width: 0;
+    padding: 0;
+}
 
-    &.player-layout {
-        overflow: hidden;
-        align-items: stretch;
-        height: calc(100vh - #{$navHeight + 20px});
+.app-header {
+    display: flex;
+    min-height: 5rem;
+    align-items: center;
+    gap: var(--wa-space-l);
+    padding-inline: var(--wa-space-l);
+}
 
-        .dashboard-content {
-            overflow-y: auto;
-            height: 100%;
-            scrollbar-width: thin;
-        }
-    }
+.primary-navigation {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    align-items: center;
+    gap: var(--wa-space-xs);
+}
+
+.account-actions {
+    margin-inline-start: auto;
+}
+
+.dashboard-split {
+    width: 100%;
+    min-height: calc(100vh - 5rem);
+    --min: 260px;
+    --max: min(560px, calc(100% - 420px));
+    --divider-width: 1px;
+}
+
+.dashboard-split::part(divider) {
+    background: var(--wa-color-neutral-border-quiet);
+}
+
+.dashboard-split:focus-within > wa-icon[slot="divider"],
+.dashboard-split > wa-icon[slot="divider"] {
+    z-index: 1;
+    padding: var(--wa-space-xs) 2px;
+    border-radius: var(--wa-border-radius-pill);
+    background: var(--wa-color-surface-raised);
+    color: var(--wa-color-text-quiet);
+}
+
+.sidebar-panel {
+    min-width: 0;
+    height: 100%;
 }
 
 .dashboard-content {
     min-width: 0;
-    flex: 1;
+    height: 100%;
 }
 
-.my-navbar {
-    height: $navHeight;
-    border-bottom: 1px solid #3c3b40;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    margin-bottom: 20px;
-
-    [data-bs-theme="light"] & {
-        border-bottom-color: #dadada;
-    }
-
-    .toolbar {
-        padding: 0 30px 0 40px;
-        flex: 1;
-        display: flex;
-        justify-content: space-between;
-
-        & > div {
-            flex-grow: 4;
-            display: flex;
-            column-gap: 50px;
-
-            &.left {
-                justify-content: flex-start;
-            }
-
-            &.right {
-                justify-content: flex-end;
-            }
-
-            & > a {
-                display: flex;
-                align-items: center;
-                justify-content: center;
-
-                // item from top to bottom
-                flex-direction: column;
-            }
-        }
-
-        svg {
-            font-size: 20px;
-        }
-    }
+.dashboard-content.player-layout {
+    overflow-y: auto;
+    height: calc(100vh - 5rem);
+    scrollbar-width: thin;
 }
 
-.fixed-navbar {
-    padding-top: $navHeight + 20px;
+wa-drawer {
+    --size: min(88vw, 380px);
 }
 
-.mobile {
-    $navHeightMobile: 75px;
-
-    .my-navbar {
-        height: $navHeightMobile;
-
-        .navbar-brand {
-            width: $navHeightMobile;
-            height: $navHeightMobile;
-            font-size: 15px;
-        }
-
-        .toolbar {
-            padding: 0 0 0 10px;
-
-            & > div {
-                column-gap: 10px;
-            }
-        }
+@media (max-width: 900px) {
+    .app-header {
+        min-height: 4.25rem;
+        gap: var(--wa-space-xs);
+        padding-inline: var(--wa-space-xs);
     }
 
-    .fixed-navbar {
-        padding-top: $navHeightMobile + 20px;
+    .primary-navigation {
+        justify-content: center;
+    }
+
+    .primary-navigation wa-button span,
+    .account-actions wa-button span,
+    .library-toggle span {
+        display: none;
+    }
+
+    .dashboard-content.player-layout {
+        height: calc(100vh - 4.25rem);
     }
 }
 </style>
