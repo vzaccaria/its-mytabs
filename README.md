@@ -96,6 +96,8 @@ deno task setup
 deno task start
 ```
 
+`deno task start` stays in the foreground and writes logs to the terminal. Press `Ctrl-C` to stop it; do not start a second instance through another supervisor.
+
 Go to `http://localhost:47777` to access the web UI.
 
 ## Screenshots

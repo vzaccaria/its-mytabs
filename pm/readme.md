@@ -18,13 +18,14 @@ Self-hosted web application for importing, organizing, viewing, and playing guit
 
 ```sh
 deno task setup
-make start
-make stop
 deno task test
 deno task check
+deno task start  # Foreground; press Ctrl-C to stop
 ```
 
 The production UI is served at `http://localhost:47777`.
+
+Run exactly one server instance. Keep `deno task start` attached to its terminal so startup failures and runtime errors remain visible; do not combine it with another daemon or supervisor.
 
 ## Conventions
 
