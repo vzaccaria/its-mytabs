@@ -3,6 +3,7 @@ LOG_FILE ?= data/its-mytabs.log
 PORT ?= 47777
 START_TIMEOUT ?= 30
 STOP_TIMEOUT ?= 30
+HEALTH_TIMEOUT ?= 2
 
 .PHONY: start stop
 
@@ -17,7 +18,7 @@ start:
 		fi; \
 		rm -f "$(PID_FILE)"; \
 	fi; \
-	if curl -fsS "http://localhost:$(PORT)/api/is-finish-setup" >/dev/null 2>&1; then \
+	if curl --max-time "$(HEALTH_TIMEOUT)" -fsS "http://localhost:$(PORT)/api/is-finish-setup" >/dev/null 2>&1; then \
 		echo "Port $(PORT) is already serving an application not started by this Makefile." >&2; \
 		exit 1; \
 	fi; \
@@ -34,7 +35,7 @@ start:
 			rm -f "$(PID_FILE)"; \
 			exit 1; \
 		fi; \
-		if curl -fsS "http://localhost:$(PORT)/api/is-finish-setup" >/dev/null 2>&1; then \
+		if curl --max-time "$(HEALTH_TIMEOUT)" -fsS "http://localhost:$(PORT)/api/is-finish-setup" >/dev/null 2>&1; then \
 			echo "It's MyTabs started at http://localhost:$(PORT) (PID $$pid)."; \
 			exit 0; \
 		fi; \
