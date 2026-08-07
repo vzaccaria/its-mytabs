@@ -1,5 +1,18 @@
 <script>
-import { ActionBuffer, baseURL, checkFetch, connectSocketIO, convertAlphaTexSyncPoint, generalError, getInstrumentName, getSetting, releaseWakeLock, requestWakeLock, warningMessage } from "../app.js";
+import {
+    ActionBuffer,
+    baseURL,
+    checkFetch,
+    connectSocketIO,
+    convertAlphaTexSyncPoint,
+    generalError,
+    getInstrumentName,
+    getSetting,
+    releaseWakeLock,
+    requestWakeLock,
+    successMessage,
+    warningMessage,
+} from "../app.js";
 import { defineComponent } from "vue";
 import { isLoggedIn } from "../auth-client.js";
 import { getKeySignature } from "../util.ts";
@@ -10,6 +23,24 @@ const { ScrollMode, StaveProfile } = alphaTab;
 const speedActionBuffer = new ActionBuffer(1000);
 const syncOffsetYoutubeActionBuffer = new ActionBuffer(200);
 const syncOffsetAudioActionBuffer = new ActionBuffer(200);
+
+const playbackSpeedByCode = {
+    Digit1: 25,
+    Digit2: 50,
+    Digit3: 75,
+    Digit4: 100,
+    Numpad1: 25,
+    Numpad2: 50,
+    Numpad3: 75,
+    Numpad4: 100,
+};
+
+const playbackRangeShortcutByCode = {
+    KeyA: "a",
+    KeyB: "b",
+    KeyC: "c",
+    KeyD: "d",
+};
 
 export default defineComponent({
     /**
@@ -63,9 +94,12 @@ export default defineComponent({
                     element instanceof HTMLSelectElement ||
                     (element instanceof HTMLElement && element.isContentEditable)
                 );
-                if (isEditing || document.querySelector("wa-dialog[open]")) {
+                if (isEditing || document.querySelector("wa-dialog[open]") || e.ctrlKey || e.metaKey || e.altKey) {
                     return;
                 }
+
+                const playbackSpeed = playbackSpeedByCode[e.code];
+                const playbackRangeShortcut = playbackRangeShortcutByCode[e.code];
 
                 if (e.code === "Space") {
                     e.preventDefault();
@@ -87,6 +121,28 @@ export default defineComponent({
                 } else if (e.code === "KeyS") {
                     e.preventDefault();
                     this.playFromFirstBarContainingNotes(-2);
+                } else if (playbackSpeed !== undefined) {
+                    e.preventDefault();
+                    this.speed = playbackSpeed;
+                } else if (e.code === "KeyL") {
+                    e.preventDefault();
+                    if (!e.repeat) {
+                        this.loop();
+                    }
+                } else if (e.code === "KeyM") {
+                    e.preventDefault();
+                    if (!e.repeat) {
+                        this.metronome();
+                    }
+                } else if (playbackRangeShortcut) {
+                    e.preventDefault();
+                    if (!e.repeat) {
+                        if (e.shiftKey) {
+                            this.assignPlaybackRangeShortcut(playbackRangeShortcut);
+                        } else {
+                            this.recallPlaybackRangeShortcut(playbackRangeShortcut);
+                        }
+                    }
                 }
             },
             setting: {},
@@ -411,6 +467,43 @@ export default defineComponent({
 
         loop() {
             this.isLooping = !this.isLooping;
+        },
+
+        assignPlaybackRangeShortcut(shortcut) {
+            if (!this.api || !this.ready) {
+                return;
+            }
+
+            const playbackRange = this.api.playbackRange;
+            if (!playbackRange) {
+                warningMessage(`Select a bar range before assigning section ${shortcut.toUpperCase()}.`);
+                return;
+            }
+
+            const shortcuts = this.getConfig("playbackRangeShortcuts", {});
+            shortcuts[shortcut] = {
+                startTick: playbackRange.startTick,
+                endTick: playbackRange.endTick,
+            };
+            this.setConfig("playbackRangeShortcuts", shortcuts);
+            successMessage(`Section ${shortcut.toUpperCase()} assigned.`);
+        },
+
+        recallPlaybackRangeShortcut(shortcut) {
+            if (!this.api || !this.ready) {
+                return;
+            }
+
+            const playbackRange = this.getConfig("playbackRangeShortcuts", {})[shortcut];
+            if (!playbackRange) {
+                warningMessage(`Section ${shortcut.toUpperCase()} is not assigned.`);
+                return;
+            }
+
+            this.api.playbackRange = {
+                startTick: playbackRange.startTick,
+                endTick: playbackRange.endTick,
+            };
         },
 
         playPause() {

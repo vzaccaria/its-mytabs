@@ -1,0 +1,3 @@
+
+start:
+	deno task start
