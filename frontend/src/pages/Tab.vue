@@ -57,12 +57,13 @@ export default defineComponent({
             playbackRange: null,
 
             keyEvents: (e) => {
-                const element = e.target;
-                const isEditing = element instanceof HTMLInputElement ||
+                const isEditing = e.composedPath().some((element) =>
+                    element instanceof HTMLInputElement ||
                     element instanceof HTMLTextAreaElement ||
                     element instanceof HTMLSelectElement ||
-                    (element instanceof HTMLElement && element.isContentEditable);
-                if (isEditing || document.querySelector('[aria-modal="true"]')) {
+                    (element instanceof HTMLElement && element.isContentEditable)
+                );
+                if (isEditing || document.querySelector("wa-dialog[open]")) {
                     return;
                 }
 
