@@ -6,12 +6,13 @@ Updated: 2026-08-07
 
 Active (children + detail in bd; run `bd show <id>`):
 
-None.
+1. `mytabs-28g` — features. Catch-all epic kept open for future feature beads. Open: none.
+2. `mytabs-sag` — bugs. Catch-all epic kept open for future bug beads. Open: none.
 
 Parked: none.
 
 ## Handoff
 
-Written: 2026-08-07 14:40 CEST · Main
+Written: 2026-08-07 15:00 CEST · Main
 
-Done: closed `mytabs-sag.1`; the tab keymap now detects native controls inside Web Awesome shadow DOM via `KeyboardEvent.composedPath()` and stays inactive while a `wa-dialog` is open. State: working; browser reproduction changed Play to Pause when `s` was typed in the rename field, while the fixed build kept Play unchanged and still handled `s` after closing the dialog; `deno task check` passes. Next: run `bd ready` for new work. Gotchas: window-level keyboard events expose `WA-INPUT` as `target`, so editable detection must inspect the composed path; catch-all epic `mytabs-sag` remains open. Blockers: none.
+Done: closed `mytabs-28g.1`; playback now supports L for loop, M for metronome, 1–4 for 25/50/75/100% speed, Shift+A–D to persist the current bar range per tab, and A–D to recall it. State: working; `deno task check` passes; browser smoke verified L/M/2, distinct A/B ranges, visual recall, persistence across reload, and the missing-slot warning. Next: run `bd ready` for new work. Gotchas: section slots live in per-tab browser localStorage; catch-all epics `mytabs-28g` and `mytabs-sag` remain open. Blockers: none.
